@@ -169,5 +169,44 @@
 
 ---
 
-## Phase 6: Polish & Release (Pending)
+## Phase 6: Advanced AI, Routine Intelligence & Adaptive Personalisation (Completed & Verified)
+- **Status**: Completed & Verified
+- **Delivered**:
+  1. **Context-Aware Mosi Assistant Engine** (`backend/app/services/context_ai.py`):
+     - Assembles individualized user context signals: biological traits (skin/scalp types), stated concerns, ingredient avoidances, active routines, and routine consistency streaks.
+     - Injects context non-invasively into the GroqCloud RAG pipeline so Mosi continuously knows the user's progress without asking redundant questions.
+     - Outputs contextual signals and suggested action chips (Build my routine, Check compatibility, View recommendations).
+  2. **Intelligent Routine Builder** (`backend/app/services/routine_builder.py`):
+     - Automatically constructs personalized Morning, Evening, or Custom routines matching user complexity (minimal: 1–2 steps, moderate: 3 steps, detailed: multi-step).
+     - Prioritizes user's saved products and concern-matched items with verified packaging dosages.
+     - Persists built routines directly into user's live daily dashboard via `POST /api/v1/intelligence/routine/save`.
+  3. **Product Compatibility Intelligence** (`backend/app/services/compatibility.py`):
+     - Analyzes active ingredients across multiple products (e.g. Niacinamide, Vitamin C, Zinc, Redensyl, AHA/BHA) based on dermatological guidelines.
+     - Distinguishes precautions, morning/evening separation recommendations, and ingredient synergies without alarmist or fabricated claims.
+  4. **Conversational Product Discovery**:
+     - Natural language catalogue queries matching user concerns, skin/scalp types, and ingredient sensitivities without fabricating products.
+  5. **API Endpoints** (`backend/app/api/v1/intelligence.py`):
+     - `POST /api/v1/intelligence/chat`: Context-aware chat with Mosi.
+     - `POST /api/v1/intelligence/routine/build`: Structured routine plan generation.
+     - `POST /api/v1/intelligence/routine/save`: Saves routine directly to dashboard.
+     - `POST /api/v1/intelligence/compatibility/check`: Multi-product ingredient compatibility analysis.
+     - `POST /api/v1/intelligence/discover/conversational`: Natural language product discovery.
+  6. **Mobile UI Integration**:
+     - **Mosi Assistant Screen** (`mobile/app/assistant/index.tsx`):
+       - Upgraded with quick-action pills (`Build my routine`, `Check compatibility`, `Find a product`).
+       - Embedded **Intelligent Routine Builder** modal with timing & complexity options and one-tap save.
+       - Embedded **Product Compatibility** modal for multi-product selection and conflict/synergy review.
+       - Embedded **Conversational Discovery** modal for natural language searches.
+     - **Product Details Screen** (`mobile/app/product/[id].tsx`):
+       - Added "Help Mosi Learn" feedback tray (`Relevant to me`, `Not relevant`, `Already using similar`, `Avoid active`) feeding back into the recommendation ranking loop.
+  7. **Testing & Regression Suite**:
+     - Backend pytest suite: **23/23 tests passing** (`tests/test_phase6.py` verifying context signals, routine builder & saving, compatibility analysis, and discovery).
+     - Mobile TypeScript check: **0 errors** (`npx tsc --noEmit` passed).
+     - Mobile unit tests: **3/3 passed**.
+     - Expo Doctor: **20/20 checks passed**.
+     - Metro production bundle exports: Android (`dist-android`) and Web (`dist-web`) compiled cleanly.
+
+---
+
+## Phase 7: Polish & Release (Pending)
 - Not started.

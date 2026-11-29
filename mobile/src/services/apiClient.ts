@@ -4,11 +4,15 @@ import type {
   AnswerOption,
   AssessmentQuestion,
   Brand,
+  BuiltRoutinePlan,
+  CompatibilityCheckResult,
+  ContextualChatResponse,
   ConversationalAssessmentResult,
   MilestoneBadge,
   MilestoneCheckResult,
   NotificationPreferences,
   ProductDetail,
+  ProductDiscoveryResult,
   ProductPreferences,
   ProductSummary,
   ProgressPhoto,
@@ -386,6 +390,54 @@ export class ApiClient {
     return this.request<void>(`/personalisation/recommendations/${productId}/feedback`, {
       method: 'POST',
       body: JSON.stringify({ feedback }),
+    });
+  }
+
+  // --- Phase 6: Context-Aware Intelligence, Routine Builder, Compatibility ---
+  async sendContextualChat(messages: { role: string; content: string }[], brandFocus?: string[]): Promise<ContextualChatResponse> {
+    return this.request<ContextualChatResponse>('/intelligence/chat', {
+      method: 'POST',
+      body: JSON.stringify({
+        messages,
+        brand_focus: brandFocus,
+        include_routines_context: true,
+        include_progress_context: true,
+        include_profile_context: true,
+      }),
+    });
+  }
+
+  async buildRoutinePlan(payload: {
+    goal: string;
+    category?: 'morning' | 'evening' | 'custom';
+    complexity?: string;
+    target_domains?: string[];
+    use_saved_products?: boolean;
+  }): Promise<BuiltRoutinePlan> {
+    return this.request<BuiltRoutinePlan>('/intelligence/routine/build', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async saveBuiltRoutine(plan: BuiltRoutinePlan): Promise<Routine> {
+    return this.request<Routine>('/intelligence/routine/save', {
+      method: 'POST',
+      body: JSON.stringify(plan),
+    });
+  }
+
+  async checkProductCompatibility(productIds: string[]): Promise<CompatibilityCheckResult> {
+    return this.request<CompatibilityCheckResult>('/intelligence/compatibility/check', {
+      method: 'POST',
+      body: JSON.stringify({ product_ids: productIds }),
+    });
+  }
+
+  async discoverProductsConversational(query: string, maxResults: number = 4): Promise<ProductDiscoveryResult> {
+    return this.request<ProductDiscoveryResult>('/intelligence/discover/conversational', {
+      method: 'POST',
+      body: JSON.stringify({ query, max_results: maxResults }),
     });
   }
 }

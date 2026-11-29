@@ -7,6 +7,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TouchableOpacity,
   View,
 } from 'react-native';
 
@@ -286,6 +287,40 @@ export default function ProductDetailScreen() {
             ))}
           </Card>
         ) : null}
+
+        {/* Section: Personalisation Feedback Loop */}
+        <Card elevated style={styles.card}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="sparkles" size={18} color={theme.colors.accent} />
+            <AppText variant="title">Help Mosi Learn</AppText>
+          </View>
+          <AppText variant="caption" tone="secondary">
+            Is this formulation suitable for your current wellness preferences?
+          </AppText>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+            {[
+              { id: 'saved', label: 'Relevant to me' },
+              { id: 'not_relevant', label: 'Not relevant' },
+              { id: 'already_using', label: 'Already using similar' },
+              { id: 'unsuitable', label: 'Avoid active' },
+            ].map((fb) => (
+              <TouchableOpacity
+                key={fb.id}
+                style={[styles.feedbackPill, { borderColor: theme.colors.border }]}
+                onPress={async () => {
+                  try {
+                    await api.submitRecommendationFeedback(product.id, fb.id);
+                    alert(`Thank you! Mosi recorded "${fb.label}" to refine future suggestions.`);
+                  } catch {}
+                }}
+              >
+                <AppText variant="caption" tone="secondary">
+                  {fb.label}
+                </AppText>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </Card>
       </ScrollView>
     </ScreenContainer>
   );
@@ -359,6 +394,12 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.sm,
     borderBottomWidth: 1,
     gap: 2,
+  },
+  feedbackPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   ingHeader: {
     flexDirection: 'row',

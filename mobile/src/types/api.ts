@@ -244,3 +244,75 @@ export interface RecommendationsResult {
   classified_skin_type?: string;
   classified_scalp_type?: string;
 }
+
+// -----------------------------------------------------------------------------
+// Phase 6: Context-Aware Intelligence, Routine Builder, Compatibility
+// -----------------------------------------------------------------------------
+export interface ContextualChatResponse {
+  role: 'assistant';
+  content: string;
+  model: string;
+  key_index_used: number;
+  referenced_products: string[];
+  context_signals: Record<string, any>;
+  suggested_actions: string[];
+}
+
+export interface BuiltRoutineItem {
+  product_id?: string;
+  title: string;
+  brand_id?: string;
+  brand_name?: string;
+  order_index: number;
+  dosage?: string;
+  step_instruction: string;
+  why_included: string;
+}
+
+export interface BuiltRoutinePlan {
+  title: string;
+  category: 'morning' | 'evening' | 'custom';
+  scheduled_time: string;
+  scheduled_days: number[];
+  complexity: string;
+  steps: BuiltRoutineItem[];
+  rationale: string;
+  precautions: string[];
+}
+
+export interface CompatibilityConflict {
+  ingredient_1: string;
+  ingredient_2: string;
+  severity: 'caution' | 'incompatible' | 'precautionary';
+  reason: string;
+  recommendation: string;
+}
+
+export interface CompatibilityCheckResult {
+  is_compatible: boolean;
+  summary: string;
+  conflicts: CompatibilityConflict[];
+  synergies: string[];
+  usage_guidance: string;
+  source_citations: string[];
+}
+
+export interface DiscoveredProductItem {
+  product_id: string;
+  title: string;
+  brand_id: string;
+  brand_name: string;
+  category: string;
+  key_actives: string[];
+  match_rationale: string;
+  is_saved: boolean;
+  dosage?: string;
+  reorder_url?: string;
+}
+
+export interface ProductDiscoveryResult {
+  query: string;
+  total_matches: number;
+  items: DiscoveredProductItem[];
+  mosi_explanation: string;
+}

@@ -50,8 +50,9 @@ class Phase4Repository:
                 if category:
                     query = query.eq("category", category)
                 res = query.order("taken_at", desc=True).execute()
-                items = [ProgressPhotoResponse(**row) for row in res.data]
-                return ProgressPhotoListResponse(items=items, total=len(items))
+                if res.data:
+                    items = [ProgressPhotoResponse(**row) for row in res.data]
+                    return ProgressPhotoListResponse(items=items, total=len(items))
             except Exception:
                 pass
 
