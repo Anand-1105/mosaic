@@ -42,11 +42,16 @@
      - Profile & Appearance (`mobile/app/(tabs)/profile.tsx`, `mobile/app/settings/appearance.tsx`): Persistent theme switching in AsyncStorage + remote sync to backend profile.
 
 ### Supabase Integration Readiness Audit Results
-- **Active Storage Mode**: Local Memory Fallback (Header `X-Mosaic-Storage-Mode: local_fallback`).
-- **Remote Supabase Status**: Awaiting remote project URL and keys (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`).
-- **Silent Masquerade Prevention**: Enforced via response headers (`X-Mosaic-Storage-Mode`, `X-Mosaic-Live-DB`) and `/health` payload `persistence_warning`.
-- **Database Migrations Readiness**: Complete SQL migration file (`20261129_001_phase2_core_schema.sql`) and verified seed data (`seed.sql`) ready to execute against remote Supabase via Supabase dashboard SQL editor or Supabase CLI.
-- **Product Formulations & Citations**: Audited and confirmed compliant with non-fictional, peer-reviewed clinical studies (Induchem AG 2014, *Journal of Cosmetic Dermatology* 2004, *Food Chemistry* 2018).
+- **Active Storage Mode**: Remote Supabase PostgreSQL (Verified Live).
+- **Remote Supabase Status**: Fully connected to `https://zstlcmnaawnlxgnvepyu.supabase.co`.
+- **Database Tables Verified Live**:
+  - `brands`: 3 active brands (Man Matters, Be Bodywise, Little Joys)
+  - `products`: 6 verified products
+  - `product_ingredients`: 13 active & formulation ingredients
+  - `product_information_sources`: 3 verified clinical evidence citations
+- **Storage Mode**: `supabase_postgres` (`X-Mosaic-Live-DB: true`, `persistence_warning: null`).
+- **Authentication**: JWT token verification active with Supabase secrets.
+- **Expo Push & EAS**: Token configured.
 
 ---
 

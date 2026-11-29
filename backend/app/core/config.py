@@ -15,6 +15,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
+        env_parse_none_str="null",
     )
 
     APP_NAME: str = "Mosaic SmartCare API"
@@ -23,12 +24,9 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: str = "INFO"
 
-    ALLOWED_ORIGINS: List[str] = [
-        "http://localhost:8081",
-        "http://localhost:19006",
-    ]
+    ALLOWED_ORIGINS: str = "http://localhost:8081,http://localhost:19006,http://localhost:8000"
 
-    # External integration credentials (populated per phase)
+    # External integration credentials
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
@@ -43,18 +41,15 @@ class Settings(BaseSettings):
     CLOUDINARY_API_KEY: str = ""
     CLOUDINARY_API_SECRET: str = ""
 
+    EXPO_ACCESS_TOKEN: str = ""
+
     RATE_LIMIT_DEFAULT: str = "60/minute"
     RATE_LIMIT_AI: str = "20/minute"
     RATE_LIMIT_OCR: str = "15/minute"
 
-    @field_validator("ALLOWED_ORIGINS", mode="before")
-    @classmethod
-    def parse_allowed_origins(cls, value: object) -> List[str]:
-        if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
-        if isinstance(value, list):
-            return [str(origin).strip() for origin in value if str(origin).strip()]
-        return ["http://localhost:8081"]
+    @property
+    def allowed_origins_list(self) -> List[str]:
+        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
     @property
     def integrations_status(self) -> dict[str, str]:
