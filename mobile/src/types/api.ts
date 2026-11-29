@@ -316,3 +316,82 @@ export interface ProductDiscoveryResult {
   items: DiscoveredProductItem[];
   mosi_explanation: string;
 }
+
+// -----------------------------------------------------------------------------
+// Phase 6.1: Personalized Product Discovery & Ingredient Intelligence
+// -----------------------------------------------------------------------------
+export interface SuitedProductItem {
+  product_id: string;
+  title: string;
+  slug: string;
+  brand_id: string;
+  brand_name: string;
+  category: string;
+  subtitle?: string;
+  frequency_recommendation: string;
+  is_saved: boolean;
+  compatibility_score: number;
+  match_label: string;
+  short_personalized_reason: string;
+  relevant_tag: string;
+  preference_warning?: string;
+  has_preference_conflict: boolean;
+}
+
+export interface DiscoverSuitedResponse {
+  has_assessment: boolean;
+  is_assessment_complete: boolean;
+  best_suited: SuitedProductItem[];
+  other_products: SuitedProductItem[];
+  user_avoided_ingredients: string[];
+  summary_message: string;
+}
+
+export interface ScoreComponentBreakdown {
+  concern_relevance: number;
+  profile_compatibility: number;
+  routine_compatibility: number;
+  brand_alignment: number;
+  total_score: number;
+}
+
+export interface ProductCompatibilityMatch {
+  product_id: string;
+  compatibility_score: number;
+  score_breakdown: ScoreComponentBreakdown;
+  match_status: 'high_match' | 'moderate_match' | 'low_match' | 'excluded' | 'unassessed' | 'preference_flagged';
+  match_label: string;
+  short_personalized_reason: string;
+  detailed_match_reasons: string[];
+  addressed_concerns: string[];
+  verified_supporting_ingredients: string[];
+  missing_information: string[];
+  preference_warnings: string[];
+  safety_exclusions: string[];
+  is_hard_excluded: boolean;
+  is_preference_flagged: boolean;
+  evidence_citations: string[];
+}
+
+export interface IngredientIntelligenceItem {
+  id: string;
+  name: string;
+  inci_name?: string;
+  purpose: string;
+  description?: string;
+  is_key_active: boolean;
+  verified_concentration?: string;
+  what_is_it: string;
+  what_it_does: string;
+  why_it_matters_to_user?: string;
+  precautions?: string;
+  evidence_sources: string[];
+  evidence_urls: string[];
+}
+
+export interface ProductDetailPersonalizedResponse {
+  product_id: string;
+  compatibility: ProductCompatibilityMatch;
+  ingredient_intelligence: IngredientIntelligenceItem[];
+}
+

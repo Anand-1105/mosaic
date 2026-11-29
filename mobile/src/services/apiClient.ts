@@ -135,6 +135,16 @@ export class ApiClient {
         },
       ] as unknown as T;
     }
+    if (path.startsWith('/discover/suited')) {
+      return {
+        has_assessment: false,
+        is_assessment_complete: false,
+        best_suited: [],
+        other_products: [],
+        user_avoided_ingredients: [],
+        summary_message: 'Explore verified catalogue products.',
+      } as unknown as T;
+    }
     if (path.startsWith('/products')) {
       return [] as unknown as T;
     }
@@ -439,6 +449,26 @@ export class ApiClient {
       method: 'POST',
       body: JSON.stringify({ query, max_results: maxResults }),
     });
+  }
+
+  // --- Phase 6.1: Personalized Product Discovery & Ingredient Intelligence ---
+  async getDiscoverSuited(params?: {
+    brand_id?: string;
+    category?: string;
+    search?: string;
+    saved_only?: boolean;
+  }): Promise<import('../types/api').DiscoverSuitedResponse> {
+    const q = new URLSearchParams();
+    if (params?.brand_id) q.set('brand_id', params.brand_id);
+    if (params?.category) q.set('category', params.category);
+    if (params?.search) q.set('search', params.search);
+    if (params?.saved_only) q.set('saved_only', 'true');
+    const queryStr = q.toString() ? `?${q.toString()}` : '';
+    return this.request<import('../types/api').DiscoverSuitedResponse>(`/discover/suited${queryStr}`);
+  }
+
+  async getProductPersonalizedMatch(productId: string): Promise<import('../types/api').ProductDetailPersonalizedResponse> {
+    return this.request<import('../types/api').ProductDetailPersonalizedResponse>(`/products/${productId}/match`);
   }
 }
 

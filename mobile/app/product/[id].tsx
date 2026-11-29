@@ -15,13 +15,21 @@ import { Mosi } from '../../src/components/mosi';
 import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { api } from '../../src/services/apiClient';
 import { Radii, Spacing, useTheme } from '../../src/theme';
-import type { ProductDetail } from '../../src/types/api';
+import type {
+  IngredientIntelligenceItem,
+  ProductCompatibilityMatch,
+  ProductDetail,
+  ProductDetailPersonalizedResponse,
+} from '../../src/types/api';
 
 export default function ProductDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { theme } = useTheme();
 
   const [product, setProduct] = useState<ProductDetail | null>(null);
+  const [matchData, setMatchData] = useState<ProductCompatibilityMatch | null>(null);
+  const [intelligenceItems, setIntelligenceItems] = useState<IngredientIntelligenceItem[]>([]);
+  const [isWhyMosiExpanded, setIsWhyMosiExpanded] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,8 +40,17 @@ export default function ProductDetailScreen() {
       if (!id) return;
       try {
         setLoading(true);
-        const data = await api.getProductDetails(id);
-        if (active) setProduct(data);
+        const [prodData, matchRes] = await Promise.all([
+          api.getProductDetails(id),
+          api.getProductPersonalizedMatch(id).catch(() => null),
+        ]);
+        if (active) {
+          setProduct(prodData);
+          if (matchRes) {
+            setMatchData(matchRes.compatibility);
+            setIntelligenceItems(matchRes.ingredient_intelligence);
+          }
+        }
       } catch (err: any) {
         if (active) setError(err.message || 'Product could not be loaded.');
       } finally {
@@ -76,7 +93,7 @@ export default function ProductDetailScreen() {
         <View style={styles.centerState}>
           <ActivityIndicator size="large" color={theme.colors.accent} />
           <AppText variant="caption" tone="secondary">
-            Loading verified formulation...
+            Loading verified formulation & ingredient intelligence...
           </AppText>
         </View>
       </ScreenContainer>
@@ -175,6 +192,131 @@ export default function ProductDetailScreen() {
           ) : null}
         </View>
 
+        {/* SECTION 1: WHY MOSI PICKED THIS FOR YOU (Collapsible) */}
+        {matchData ? (
+          <Card elevated style={[styles.card, styles.whyMosiCard]}>
+            <Pressable
+              onPress={() => setIsWhyMosiExpanded((prev) => !prev)}
+              style={styles.collapsibleHeader}
+            >
+              <View style={styles.cardHeaderRow}>
+                <Mosi state="greeting" size="sm" variant="themed" />
+                <View style={{ flex: 1 }}>
+                  <AppText variant="title" style={{ fontWeight: '700' }}>
+                    Why Mosi picked this for you
+                  </AppText>
+                  <AppText variant="micro" tone="secondary">
+                    {matchData.compatibility_score}% Match · {matchData.match_label}
+                  </AppText>
+                </View>
+              </View>
+              <Ionicons
+                name={isWhyMosiExpanded ? 'chevron-up' : 'chevron-down'}
+                size={20}
+                color={theme.colors.textMuted}
+              />
+            </Pressable>
+
+            {isWhyMosiExpanded ? (
+              <View style={styles.whyMosiBody}>
+                {/* Short personal reason */}
+                <View style={[styles.highlightBox, { backgroundColor: theme.colors.accentSoft }]}>
+                  <AppText variant="body" style={{ fontWeight: '600', color: theme.colors.textPrimary }}>
+                    {matchData.short_personalized_reason}
+                  </AppText>
+                </View>
+
+                {/* Stated concerns addressed */}
+                {matchData.addressed_concerns.length > 0 ? (
+                  <View style={styles.infoRow}>
+                    <Ionicons name="checkmark-circle" size={16} color={theme.colors.accent} />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="caption" style={{ fontWeight: '600' }}>
+                        Addresses your stated concern:
+                      </AppText>
+                      <AppText variant="caption" tone="secondary">
+                        {matchData.addressed_concerns.join(', ')}
+                      </AppText>
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Verified supporting ingredients */}
+                {matchData.verified_supporting_ingredients.length > 0 ? (
+                  <View style={styles.infoRow}>
+                    <Ionicons name="flask" size={16} color={theme.colors.info} />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="caption" style={{ fontWeight: '600' }}>
+                        Verified ingredients supporting relevance:
+                      </AppText>
+                      <AppText variant="caption" tone="secondary">
+                        {matchData.verified_supporting_ingredients.join(', ')}
+                      </AppText>
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Detailed match reasons */}
+                {matchData.detailed_match_reasons.map((reason, idx) => (
+                  <View key={`reason-${idx}`} style={styles.bulletRow}>
+                    <View style={[styles.bulletDot, { backgroundColor: theme.colors.accent }]} />
+                    <AppText variant="caption" tone="secondary" style={{ flex: 1 }}>
+                      {reason}
+                    </AppText>
+                  </View>
+                ))}
+
+                {/* Missing information limitations */}
+                {matchData.missing_information.length > 0 ? (
+                  <View style={styles.limitationBox}>
+                    <Ionicons name="information-circle-outline" size={16} color={theme.colors.textMuted} />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="micro" tone="secondary" style={{ fontWeight: '600' }}>
+                        Missing Profile Information:
+                      </AppText>
+                      {matchData.missing_information.map((item, i) => (
+                        <AppText key={i} variant="micro" tone="muted">
+                          · {item}
+                        </AppText>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* User preference warnings */}
+                {matchData.preference_warnings.map((warn, i) => (
+                  <View key={`pref-${i}`} style={styles.warningAlertBox}>
+                    <Ionicons name="alert-circle" size={16} color="#C53030" />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="caption" style={{ color: '#C53030', fontWeight: '700' }}>
+                        User Preference Conflict
+                      </AppText>
+                      <AppText variant="micro" style={{ color: '#C53030' }}>
+                        {warn}
+                      </AppText>
+                    </View>
+                  </View>
+                ))}
+
+                {/* Safety exclusions */}
+                {matchData.safety_exclusions.map((exclusion, i) => (
+                  <View key={`excl-${i}`} style={[styles.warningAlertBox, { backgroundColor: '#FFF5F5', borderColor: '#E53E3E' }]}>
+                    <Ionicons name="hand-left" size={16} color="#E53E3E" />
+                    <View style={{ flex: 1 }}>
+                      <AppText variant="caption" style={{ color: '#E53E3E', fontWeight: '700' }}>
+                        Safety Exclusion Notice
+                      </AppText>
+                      <AppText variant="micro" style={{ color: '#E53E3E' }}>
+                        {exclusion}
+                      </AppText>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </Card>
+        ) : null}
+
         {/* Section: Overview */}
         <Card elevated style={styles.card}>
           <AppText variant="title">Product Overview</AppText>
@@ -212,43 +354,142 @@ export default function ProductDetailScreen() {
           </AppText>
         </Card>
 
-        {/* Section: Verified Ingredients */}
+        {/* SECTION 4: INGREDIENT INTELLIGENCE */}
         <Card elevated style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="flask-outline" size={20} color={theme.colors.accent} />
-            <AppText variant="title">Key Actives & Ingredients ({product.ingredients.length})</AppText>
+            <View style={{ flex: 1 }}>
+              <AppText variant="title">Ingredient Intelligence ({product.ingredients.length})</AppText>
+              <AppText variant="caption" tone="secondary">
+                Verified formulations with clear explanations and clinical evidence.
+              </AppText>
+            </View>
           </View>
+
           <View style={styles.ingredientList}>
-            {product.ingredients.map((ing) => (
-              <View
-                key={ing.id}
-                style={[
-                  styles.ingredientItem,
-                  { borderBottomColor: theme.colors.borderSubtle },
-                ]}
-              >
-                <View style={styles.ingHeader}>
-                  <AppText variant="body" style={{ fontWeight: '600' }}>
-                    {ing.name}
-                  </AppText>
-                  {ing.is_key_active ? (
-                    <View style={[styles.activePill, { backgroundColor: theme.colors.accentSoft }]}>
-                      <AppText variant="micro" tone="primary" style={{ fontWeight: '600' }}>
-                        ACTIVE
+            {intelligenceItems.length > 0
+              ? intelligenceItems.map((ing) => (
+                  <View
+                    key={ing.id}
+                    style={[
+                      styles.enhancedIngredientItem,
+                      { borderBottomColor: theme.colors.borderSubtle },
+                    ]}
+                  >
+                    <View style={styles.ingHeader}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <AppText variant="body" style={{ fontWeight: '700' }}>
+                          {ing.name}
+                        </AppText>
+                        {ing.verified_concentration ? (
+                          <View style={[styles.concentrationBadge, { backgroundColor: theme.colors.accentSoft }]}>
+                            <AppText variant="micro" tone="primary" style={{ fontWeight: '700' }}>
+                              {ing.verified_concentration}
+                            </AppText>
+                          </View>
+                        ) : null}
+                      </View>
+                      {ing.is_key_active ? (
+                        <View style={[styles.activePill, { backgroundColor: theme.colors.accentSoft }]}>
+                          <AppText variant="micro" tone="primary" style={{ fontWeight: '600' }}>
+                            ACTIVE
+                          </AppText>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {/* What is it? */}
+                    <View style={styles.qaBlock}>
+                      <AppText variant="micro" tone="muted" style={{ fontWeight: '700' }}>
+                        WHAT IS IT?
+                      </AppText>
+                      <AppText variant="caption" tone="secondary">
+                        {ing.what_is_it}
                       </AppText>
                     </View>
-                  ) : null}
-                </View>
-                <AppText variant="caption" tone="secondary">
-                  Purpose: {ing.purpose}
-                </AppText>
-                {ing.inci_name ? (
-                  <AppText variant="micro" tone="muted">
-                    INCI: {ing.inci_name}
-                  </AppText>
-                ) : null}
-              </View>
-            ))}
+
+                    {/* What does it do? */}
+                    <View style={styles.qaBlock}>
+                      <AppText variant="micro" tone="muted" style={{ fontWeight: '700' }}>
+                        WHAT DOES IT DO?
+                      </AppText>
+                      <AppText variant="caption" tone="secondary">
+                        {ing.what_it_does}
+                      </AppText>
+                    </View>
+
+                    {/* Why might it matter to you? */}
+                    {ing.why_it_matters_to_user ? (
+                      <View style={[styles.qaBlock, styles.matterToYouBox, { backgroundColor: theme.colors.surfaceMuted }]}>
+                        <AppText variant="micro" tone="accent" style={{ fontWeight: '700' }}>
+                          WHY MIGHT IT MATTER TO YOU?
+                        </AppText>
+                        <AppText variant="caption" tone="primary">
+                          {ing.why_it_matters_to_user}
+                        </AppText>
+                      </View>
+                    ) : null}
+
+                    {/* Precautions */}
+                    {ing.precautions ? (
+                      <View style={styles.ingPrecautionBox}>
+                        <Ionicons name="information-circle-outline" size={14} color={theme.colors.warning} />
+                        <AppText variant="micro" tone="secondary" style={{ flex: 1 }}>
+                          {ing.precautions}
+                        </AppText>
+                      </View>
+                    ) : null}
+
+                    {/* Evidence links */}
+                    {ing.evidence_urls.length > 0 ? (
+                      <Pressable
+                        onPress={() => void Linking.openURL(ing.evidence_urls[0])}
+                        style={styles.evidenceLinkRow}
+                      >
+                        <Ionicons name="open-outline" size={13} color={theme.colors.accent} />
+                        <AppText variant="micro" tone="accent" style={{ fontWeight: '600' }}>
+                          Verified Clinical Study (PubMed)
+                        </AppText>
+                      </Pressable>
+                    ) : null}
+
+                    {ing.inci_name ? (
+                      <AppText variant="micro" tone="muted" style={{ marginTop: 2 }}>
+                        INCI: {ing.inci_name}
+                      </AppText>
+                    ) : null}
+                  </View>
+                ))
+              : product.ingredients.map((ing) => (
+                  <View
+                    key={ing.id}
+                    style={[
+                      styles.ingredientItem,
+                      { borderBottomColor: theme.colors.borderSubtle },
+                    ]}
+                  >
+                    <View style={styles.ingHeader}>
+                      <AppText variant="body" style={{ fontWeight: '600' }}>
+                        {ing.name}
+                      </AppText>
+                      {ing.is_key_active ? (
+                        <View style={[styles.activePill, { backgroundColor: theme.colors.accentSoft }]}>
+                          <AppText variant="micro" tone="primary" style={{ fontWeight: '600' }}>
+                            ACTIVE
+                          </AppText>
+                        </View>
+                      ) : null}
+                    </View>
+                    <AppText variant="caption" tone="secondary">
+                      Purpose: {ing.purpose}
+                    </AppText>
+                    {ing.inci_name ? (
+                      <AppText variant="micro" tone="muted">
+                        INCI: {ing.inci_name}
+                      </AppText>
+                    ) : null}
+                  </View>
+                ))}
           </View>
         </Card>
 
@@ -298,24 +539,19 @@ export default function ProductDetailScreen() {
             Is this formulation suitable for your current wellness preferences?
           </AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-            {[
-              { id: 'saved', label: 'Relevant to me' },
-              { id: 'not_relevant', label: 'Not relevant' },
-              { id: 'already_using', label: 'Already using similar' },
-              { id: 'unsuitable', label: 'Avoid active' },
-            ].map((fb) => (
+            {['Relevant to me', 'Not relevant', 'Already using similar', 'Avoid active'].map((txt) => (
               <TouchableOpacity
-                key={fb.id}
-                style={[styles.feedbackPill, { borderColor: theme.colors.border }]}
-                onPress={async () => {
-                  try {
-                    await api.submitRecommendationFeedback(product.id, fb.id);
-                    alert(`Thank you! Mosi recorded "${fb.label}" to refine future suggestions.`);
-                  } catch {}
+                key={txt}
+                onPress={() => {
+                  void api.submitRecommendationFeedback(product.id, txt.toLowerCase().replace(/ /g, '_'));
                 }}
+                style={[
+                  styles.feedbackPill,
+                  { borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceMuted },
+                ]}
               >
                 <AppText variant="caption" tone="secondary">
-                  {fb.label}
+                  {txt}
                 </AppText>
               </TouchableOpacity>
             ))}
@@ -331,20 +567,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    paddingBottom: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
   },
   navBtn: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
+    padding: Spacing.xs,
   },
   navTitle: {
     flex: 1,
     textAlign: 'center',
-    paddingHorizontal: Spacing.sm,
+    fontWeight: '600',
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
@@ -378,10 +610,60 @@ const styles = StyleSheet.create({
   card: {
     gap: Spacing.sm,
   },
+  whyMosiCard: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#EFA16E',
+  },
+  collapsibleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
+  },
+  whyMosiBody: {
+    gap: Spacing.sm,
+    paddingTop: Spacing.xs,
+  },
+  highlightBox: {
+    padding: Spacing.sm,
+    borderRadius: Radii.sm,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  bulletDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  limitationBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    backgroundColor: '#F7F7F7',
+    padding: Spacing.sm,
+    borderRadius: Radii.sm,
+  },
+  warningAlertBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: '#FEB2B2',
+    padding: Spacing.sm,
+    borderRadius: Radii.sm,
   },
   dosageCallout: {
     padding: Spacing.sm,
@@ -395,16 +677,45 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     gap: 2,
   },
-  feedbackPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    borderWidth: 1,
+  enhancedIngredientItem: {
+    paddingBottom: Spacing.md,
+    borderBottomWidth: 1,
+    gap: 6,
   },
   ingHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  concentrationBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  qaBlock: {
+    gap: 2,
+  },
+  matterToYouBox: {
+    padding: 8,
+    borderRadius: Radii.sm,
+  },
+  ingPrecautionBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingTop: 2,
+  },
+  evidenceLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingTop: 4,
+  },
+  feedbackPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   activePill: {
     paddingHorizontal: Spacing.xs,

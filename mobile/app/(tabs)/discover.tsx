@@ -6,16 +6,17 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
 
 import { Mosi } from '../../src/components/mosi';
-import { AppText, Card, ScreenContainer } from '../../src/components/ui';
+import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { api } from '../../src/services/apiClient';
 import { Radii, Spacing, Typography, useTheme } from '../../src/theme';
-import type { Brand, ProductSummary } from '../../src/types/api';
+import type { Brand, DiscoverSuitedResponse, SuitedProductItem } from '../../src/types/api';
 
 const CATEGORIES = ['All', 'Hair Care', 'Skin & Glow', 'Daily Nutrition', 'Kids Nutrition'];
 
@@ -23,7 +24,7 @@ export default function DiscoverTabScreen() {
   const { theme } = useTheme();
 
   const [brands, setBrands] = useState<Brand[]>([]);
-  const [products, setProducts] = useState<ProductSummary[]>([]);
+  const [suitedData, setSuitedData] = useState<DiscoverSuitedResponse | null>(null);
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,9 +34,9 @@ export default function DiscoverTabScreen() {
 
   const fetchCatalogue = useCallback(async () => {
     try {
-      const [brandData, productData] = await Promise.all([
+      const [brandData, suitedRes] = await Promise.all([
         api.getBrands(),
-        api.getProducts({
+        api.getDiscoverSuited({
           brand_id: selectedBrand || undefined,
           category: selectedCategory !== 'All' ? selectedCategory : undefined,
           search: searchQuery.trim() || undefined,
@@ -43,7 +44,7 @@ export default function DiscoverTabScreen() {
         }),
       ]);
       setBrands(brandData);
-      setProducts(productData);
+      setSuitedData(suitedRes);
     } catch {
       // offline fallback handles it
     } finally {
@@ -68,13 +69,27 @@ export default function DiscoverTabScreen() {
   const handleToggleSave = async (id: string) => {
     try {
       const result = await api.toggleSaveProduct(id);
-      setProducts((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, is_saved: result.is_saved } : p))
-      );
+      setSuitedData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          best_suited: prev.best_suited.map((p) =>
+            p.product_id === id ? { ...p, is_saved: result.is_saved } : p
+          ),
+          other_products: prev.other_products.map((p) =>
+            p.product_id === id ? { ...p, is_saved: result.is_saved } : p
+          ),
+        };
+      });
     } catch {
       // handle error
     }
   };
+
+  const bestSuited = suitedData?.best_suited || [];
+  const otherProducts = suitedData?.other_products || [];
+  const hasAssessment = suitedData?.has_assessment ?? false;
+  const isComplete = suitedData?.is_assessment_complete ?? false;
 
   return (
     <ScreenContainer mode="themed" padded={false}>
@@ -82,7 +97,7 @@ export default function DiscoverTabScreen() {
         <View style={styles.titleRow}>
           <View>
             <AppText variant="caption" tone="secondary">
-              Verified Catalogue
+              Verified Catalogue & Intelligence
             </AppText>
             <AppText variant="h1">Discover</AppText>
           </View>
@@ -209,15 +224,15 @@ export default function DiscoverTabScreen() {
         </View>
       </View>
 
-      {/* Product List */}
+      {/* Main Content Area */}
       {loading ? (
         <View style={styles.loadingState}>
           <ActivityIndicator color={theme.colors.accent} size="large" />
           <AppText variant="caption" tone="secondary">
-            Loading verified catalogue...
+            Matching verified catalogue with your profile...
           </AppText>
         </View>
-      ) : products.length === 0 ? (
+      ) : bestSuited.length === 0 && otherProducts.length === 0 ? (
         <View style={styles.emptyState}>
           <Mosi state="thinking" size="md" variant="themed" />
           <AppText variant="title">No products match this filter</AppText>
@@ -226,64 +241,193 @@ export default function DiscoverTabScreen() {
           </AppText>
         </View>
       ) : (
-        <FlatList
-          data={products}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-          renderItem={({ item }) => (
-            <Card elevated style={styles.productCard}>
-              <Pressable
-                onPress={() => router.push(`/product/${item.id}` as never)}
-                style={styles.cardPressable}
-              >
-                <View style={styles.cardTopRow}>
-                  <View style={[styles.brandBadge, { backgroundColor: theme.colors.surfaceMuted }]}>
-                    <AppText variant="micro" tone="secondary" style={{ fontWeight: '600' }}>
-                      {item.brand_name.toUpperCase()} · {item.category}
-                    </AppText>
-                  </View>
-                  <Pressable
-                    onPress={() => void handleToggleSave(item.id)}
-                    hitSlop={10}
-                    accessibilityRole="button"
-                    accessibilityLabel={item.is_saved ? 'Remove saved product' : 'Save product'}
-                  >
-                    <Ionicons
-                      name={item.is_saved ? 'bookmark' : 'bookmark-outline'}
-                      size={20}
-                      color={item.is_saved ? theme.colors.accent : theme.colors.textMuted}
-                    />
-                  </Pressable>
-                </View>
+        >
+          {/* SECTION 1: BEST SUITED FOR YOU */}
+          <View style={styles.sectionHeader}>
+            <View style={styles.sectionTitleRow}>
+              <Ionicons name="sparkles" size={18} color={theme.colors.accent} />
+              <AppText variant="title" style={{ fontWeight: '700' }}>
+                Best suited for you
+              </AppText>
+            </View>
+            <AppText variant="caption" tone="secondary">
+              {hasAssessment
+                ? isComplete
+                  ? 'Ranked using your verified diagnostic assessment and routine compatibility.'
+                  : 'Qualified recommendations based on your preliminary answers.'
+                : 'Complete Mosi’s assessment to unlock personalized recommendations.'}
+            </AppText>
+          </View>
 
-                <AppText variant="title" style={{ marginTop: 4 }}>
-                  {item.title}
-                </AppText>
-                {item.subtitle ? (
-                  <AppText variant="caption" tone="secondary" numberOfLines={2}>
-                    {item.subtitle}
+          {!hasAssessment ? (
+            <Card elevated style={styles.assessmentPromptCard}>
+              <View style={styles.promptContent}>
+                <Mosi state="greeting" size="sm" variant="themed" />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <AppText variant="body" style={{ fontWeight: '600' }}>
+                    Personalize Your Recommendations
                   </AppText>
-                ) : null}
-
-                <View style={styles.cardFooter}>
-                  <AppText variant="micro" tone="accent" style={{ fontWeight: '600' }}>
-                    {item.frequency_recommendation.toUpperCase()} GUIDANCE
+                  <AppText variant="caption" tone="secondary">
+                    Answer 3 quick questions about your skin, scalp, and wellness routine so Mosi can rank products deterministically.
                   </AppText>
-                  <View style={styles.viewLink}>
-                    <AppText variant="caption" tone="secondary">
-                      Details
-                    </AppText>
-                    <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
-                  </View>
                 </View>
-              </Pressable>
+              </View>
+              <Button
+                label="Start Mosi Assessment"
+                variant="primary"
+                onPress={() => router.push('/(onboarding)/categories' as never)}
+              />
             </Card>
+          ) : bestSuited.length === 0 ? (
+            <Card elevated style={styles.noBestSuitedCard}>
+              <AppText variant="caption" tone="secondary">
+                No high-match products for this filter view. Check Explore Other Products below or broaden your filters.
+              </AppText>
+            </Card>
+          ) : (
+            <View style={styles.suitedGrid}>
+              {bestSuited.map((item) => (
+                <ProductCardItem
+                  key={`best-${item.product_id}`}
+                  item={item}
+                  isBestSuited
+                  onPress={() => router.push(`/product/${item.product_id}` as never)}
+                  onToggleSave={() => void handleToggleSave(item.product_id)}
+                />
+              ))}
+            </View>
           )}
-        />
+
+          {/* SECTION 2: EXPLORE OTHER PRODUCTS */}
+          <View style={[styles.sectionHeader, { marginTop: Spacing.xl }]}>
+            <View style={styles.sectionTitleRow}>
+              <Ionicons name="grid-outline" size={18} color={theme.colors.textPrimary} />
+              <AppText variant="title" style={{ fontWeight: '700' }}>
+                Explore other products
+              </AppText>
+            </View>
+            <AppText variant="caption" tone="secondary">
+              Verified formulations from across the Mosaic SmartCare catalogue.
+            </AppText>
+          </View>
+
+          {otherProducts.length === 0 ? (
+            <View style={{ paddingVertical: Spacing.md }}>
+              <AppText variant="caption" tone="muted">
+                All matching products are displayed in your personalized section above.
+              </AppText>
+            </View>
+          ) : (
+            <View style={styles.otherGrid}>
+              {otherProducts.map((item) => (
+                <ProductCardItem
+                  key={`other-${item.product_id}`}
+                  item={item}
+                  isBestSuited={false}
+                  onPress={() => router.push(`/product/${item.product_id}` as never)}
+                  onToggleSave={() => void handleToggleSave(item.product_id)}
+                />
+              ))}
+            </View>
+          )}
+        </ScrollView>
       )}
     </ScreenContainer>
+  );
+}
+
+interface ProductCardItemProps {
+  item: SuitedProductItem;
+  isBestSuited: boolean;
+  onPress: () => void;
+  onToggleSave: () => void;
+}
+
+function ProductCardItem({ item, isBestSuited, onPress, onToggleSave }: ProductCardItemProps) {
+  const { theme } = useTheme();
+
+  return (
+    <Card elevated style={[styles.productCard, isBestSuited && styles.bestSuitedCardBorder]}>
+      <Pressable onPress={onPress} style={styles.cardPressable}>
+        <View style={styles.cardTopRow}>
+          <View style={[styles.brandBadge, { backgroundColor: theme.colors.surfaceMuted }]}>
+            <AppText variant="micro" tone="secondary" style={{ fontWeight: '600' }}>
+              {item.brand_name.toUpperCase()} · {item.category}
+            </AppText>
+          </View>
+          <Pressable
+            onPress={onToggleSave}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={item.is_saved ? 'Remove saved product' : 'Save product'}
+          >
+            <Ionicons
+              name={item.is_saved ? 'bookmark' : 'bookmark-outline'}
+              size={20}
+              color={item.is_saved ? theme.colors.accent : theme.colors.textMuted}
+            />
+          </Pressable>
+        </View>
+
+        {/* Personalized Match Badge */}
+        {isBestSuited ? (
+          <View style={[styles.matchBadge, { backgroundColor: theme.colors.accentSoft }]}>
+            <Ionicons name="shield-checkmark" size={14} color={theme.colors.accent} />
+            <AppText variant="micro" tone="primary" style={{ fontWeight: '700' }}>
+              {item.compatibility_score}% COMPATIBLE · {item.match_label.toUpperCase()}
+            </AppText>
+          </View>
+        ) : item.has_preference_conflict ? (
+          <View style={[styles.matchBadge, { backgroundColor: '#FDE8E8' }]}>
+            <Ionicons name="warning-outline" size={14} color="#C53030" />
+            <AppText variant="micro" style={{ color: '#C53030', fontWeight: '600' }}>
+              PREFERENCE CONFLICT
+            </AppText>
+          </View>
+        ) : null}
+
+        <AppText variant="title" style={{ marginTop: 2 }}>
+          {item.title}
+        </AppText>
+
+        {/* Short Personalised Reason */}
+        {item.short_personalized_reason ? (
+          <View style={[styles.reasonBox, { backgroundColor: theme.colors.surfaceMuted }]}>
+            <AppText variant="caption" tone="primary" numberOfLines={2}>
+              {item.short_personalized_reason}
+            </AppText>
+          </View>
+        ) : null}
+
+        {/* Preference Warning Callout */}
+        {item.preference_warning ? (
+          <View style={styles.warningBox}>
+            <Ionicons name="alert-circle-outline" size={14} color="#C53030" />
+            <AppText variant="micro" style={{ color: '#C53030', flex: 1 }}>
+              {item.preference_warning}
+            </AppText>
+          </View>
+        ) : null}
+
+        <View style={styles.cardFooter}>
+          <View style={[styles.tagPill, { backgroundColor: theme.colors.surfaceMuted }]}>
+            <AppText variant="micro" tone="secondary" style={{ fontWeight: '600' }}>
+              {item.relevant_tag}
+            </AppText>
+          </View>
+          <View style={styles.viewLink}>
+            <AppText variant="caption" tone="secondary">
+              View Formulation
+            </AppText>
+            <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
+          </View>
+        </View>
+      </Pressable>
+    </Card>
   );
 }
 
@@ -356,14 +500,46 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.xl,
     textAlign: 'center',
   },
-  listContent: {
+  scrollContent: {
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
+    paddingBottom: 120,
+  },
+  sectionHeader: {
+    gap: 4,
+    marginBottom: Spacing.sm,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  assessmentPromptCard: {
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  promptContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  noBestSuitedCard: {
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  suitedGrid: {
     gap: Spacing.md,
-    paddingBottom: 110,
+  },
+  otherGrid: {
+    gap: Spacing.md,
   },
   productCard: {
     padding: Spacing.md,
+  },
+  bestSuitedCardBorder: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#EFA16E',
   },
   cardPressable: {
     gap: Spacing.xs,
@@ -378,11 +554,40 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: Radii.pill,
   },
+  matchBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radii.sm,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  reasonBox: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: Radii.sm,
+    marginVertical: 2,
+  },
+  warningBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFF5F5',
+    padding: 6,
+    borderRadius: Radii.sm,
+  },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: Spacing.xs,
+  },
+  tagPill: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
   },
   viewLink: {
     flexDirection: 'row',

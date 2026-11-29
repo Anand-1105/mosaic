@@ -208,5 +208,50 @@
 
 ---
 
+## Phase 6.1: Personalized Product Discovery & Ingredient Intelligence (Completed & Verified)
+- **Status**: Completed & Verified
+- **Delivered**:
+  1. **Deterministic User-Product Compatibility Engine** (`backend/app/services/compatibility.py`):
+     - Calculates deterministic compatibility scores (0–100%) grounded strictly in:
+       - **Primary concern relevance**: up to 40 points (+40 for multiple concern matches, +30 for single primary match).
+       - **Skin/scalp profile compatibility**: up to 30 points (+30 for verified oily/combination barrier alignment with lightweight actives).
+       - **Existing routine compatibility**: up to 20 points (+20 for verified active formulation synergy with user's current routines).
+       - **Brand preference alignment**: up to 10 points (+10 for matching selected user brands).
+     - Missing information never receives unearned points; unassessed profiles receive explicit `missing_information` limitation disclosures.
+     - **Safety Exclusions (Hard Exclusions)**: Little Joys products are strictly blocked for adults, and adult formulations (Man Matters, Be Bodywise) are blocked for pediatric recipients (score drops to 0, flagged with `is_hard_excluded=True`, omitted from recommendations).
+     - **Preference Warnings**: Explicitly distinguishes user preference conflicts from clinical safety exclusions; flag products containing user-avoided actives, drops compatibility score to <= 30, and displays clear warnings.
+  2. **Ingredient Intelligence Service** (`backend/app/services/compatibility.py`):
+     - Displays verified concentrations (e.g. `10% Niacinamide`, `1% Zinc PCA`, `3% Redensyl & Procapil`, `5000 mcg Biotin`) extracted directly from verified formulations without hallucination.
+     - Provides plain-English breakdowns:
+       - **What is it?**: Transparent biochemical explanation.
+       - **What does it do?**: Evidence-grounded physiological role.
+       - **Why might it matter to you?**: Dynamically connected to user-reported assessment concerns.
+       - **Precautions**: Supported cosmetic layering warnings (e.g., avoid combining Niacinamide simultaneously with pure low-pH Vitamin C).
+     - Links directly to peer-reviewed PubMed citations stored in `product_information_sources`.
+  3. **New & Extended Backend Endpoints** (`backend/app/api/v1/catalogue.py`):
+     - `GET /api/v1/discover/suited`: Returns personalized `best_suited` (high matches >= 70% without preference conflicts) and `other_products` partitions without duplication. Respects brand, category, search, and saved filters.
+     - `GET /api/v1/products/{product_id}/match`: Returns full compatibility breakdown, score components, personalized match justifications, and verified ingredient intelligence.
+  4. **Mobile Discover Screen Enhancement** (`mobile/app/(tabs)/discover.tsx`):
+     - Dedicated **"Best suited for you"** section at the top of Discover with compatibility score badges and personalized rationale cards.
+     - Friendly Mosi assessment prompt card displayed when user has not yet taken the diagnostic assessment.
+     - Seamless **"Explore other products"** section containing the remaining catalogue items without duplication.
+     - Preference warning badges displayed on catalogue cards when an item contains a user-avoided active.
+  5. **Mobile Product Detail Screen Enhancement** (`mobile/app/product/[id].tsx`):
+     - Collapsible **"Why Mosi picked this for you"** card featuring:
+       - Personalized compatibility score meter and short rationale.
+       - Stated concerns addressed by the product.
+       - Verified supporting ingredients.
+       - Missing profile limitations and user preference warnings.
+     - Enhanced **Ingredient Intelligence** cards featuring verified concentration badges, "What is it?", "What does it do?", "Why might it matter to you?", and direct PubMed links.
+  6. **Testing & Verification Results**:
+     - **Backend Tests (`backend/tests/test_phase6_1.py`)**: 8/8 tests passing covering deterministic score calculation, profile variations, missing information handling, pediatric safety exclusions, verified concentration accuracy, Discover suited partitioning, product match API, and unauthenticated request rejection.
+     - **Full Backend Regression Suite**: **31/31 tests passing** across all phases (`tests/test_audit.py`, `test_health.py`, `test_phase2.py`, `test_phase3.py`, `test_phase4.py`, `test_phase5.py`, `test_phase6.py`, `test_phase6_1.py`).
+     - **Mobile TypeScript Strict Check**: **0 errors** (`npx tsc --noEmit` passed).
+     - **Mobile Unit Tests**: **3/3 passed**.
+     - **Expo Doctor**: **19/20 passed** (1 harmless upstream directory network ping warning).
+     - **Production Bundling**: Android (`dist-android` HBC bundle 4.8MB) and Web (`dist-web` static bundle) exported cleanly.
+
+---
+
 ## Phase 7: Polish & Release (Pending)
 - Not started.
