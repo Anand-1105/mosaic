@@ -1,0 +1,2 @@
+-- Mosaic SmartCare — Verified Seed Data Placeholder
+-- Populated in Phase 2 with verified Man Matters, Be Bodywise, and Little Joys catalogue data.
