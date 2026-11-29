@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Radii, Shadows, Spacing, useTheme } from '../../theme';
 import type { ThemeId, ThemePalette } from '../../types/theme';
+import { api } from '../../services/apiClient';
 import { AppText } from '../ui';
 
 interface ThemePaletteSelectorProps {
@@ -32,6 +33,8 @@ export const ThemePaletteSelector: React.FC<ThemePaletteSelectorProps> = ({
     }
     void selectTheme(palette.id);
     onSelectTheme?.(palette.id);
+    // Background sync theme to remote profile when authenticated
+    void api.updateProfile({ theme_preference: palette.id }).catch(() => undefined);
   };
 
   return (

@@ -1,19 +1,38 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { MOSAIC_BRANDS } from '../../src/features/onboarding/constants';
 import { useOnboarding } from '../../src/providers/OnboardingProvider';
+import { api } from '../../src/services/apiClient';
 import { Spacing, useTheme } from '../../src/theme';
+import type { UserProfile } from '../../src/types/api';
 
 export default function ProfileTabScreen() {
   const { theme } = useTheme();
   const { state, resetOnboarding } = useOnboarding();
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadProfile = async () => {
+      try {
+        const data = await api.getProfile();
+        if (active) setProfile(data);
+      } catch {
+        // local onboarding state provides seamless fallback
+      }
+    };
+    void loadProfile();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeBrands = MOSAIC_BRANDS.filter((b) =>
-    state.selectedBrands.includes(b.id),
+    state.selectedBrands.includes(b.id)
   ).map((b) => b.name);
 
   const handleReplayOnboarding = async () => {
@@ -28,18 +47,24 @@ export default function ProfileTabScreen() {
 
         <Card elevated style={styles.card}>
           <AppText variant="title">
-            {state.displayName.trim() || 'Mosaic Member'}
+            {profile?.display_name || state.displayName.trim() || 'Mosaic Member'}
           </AppText>
           <AppText variant="caption" tone="secondary">
-            Brands: {activeBrands.length > 0 ? activeBrands.join(', ') : 'Not selected'}
+            Brands: {activeBrands.length > 0 ? activeBrands.join(', ') : 'All Mosaic brands'}
           </AppText>
           <AppText variant="caption" tone="secondary">
-            Session: {state.authMode === 'authenticated' ? state.userEmail ?? 'Signed in' : 'Local Phase 1 preview'}
+            Account: {state.userEmail || profile?.email || 'Local wellness space'}
           </AppText>
+          {state.wellnessConcerns.length > 0 ? (
+            <AppText variant="micro" tone="accent" style={{ fontWeight: '600' }}>
+              Focus: {state.wellnessConcerns.join(' · ')}
+            </AppText>
+          ) : null}
         </Card>
 
+        {/* Appearance Row */}
         <Pressable
-          onPress={() => router.push('/settings/appearance')}
+          onPress={() => router.push('/settings/appearance' as never)}
           accessibilityRole="button"
           accessibilityLabel="Appearance and themes"
         >
@@ -57,10 +82,31 @@ export default function ProfileTabScreen() {
           </Card>
         </Pressable>
 
+        {/* Brand Preferences Row */}
+        <Pressable
+          onPress={() => router.push('/(onboarding)/brands' as never)}
+          accessibilityRole="button"
+          accessibilityLabel="Manage Mosaic brands"
+        >
+          <Card style={styles.rowCard}>
+            <View style={styles.rowLeft}>
+              <Ionicons name="shield-checkmark-outline" size={20} color={theme.colors.accent} />
+              <View>
+                <AppText variant="title">Mosaic Brands</AppText>
+                <AppText variant="caption" tone="secondary">
+                  Update active brand catalogue filters
+                </AppText>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+          </Card>
+        </Pressable>
+
         <Button
           label="Replay Onboarding Flow"
           variant="secondary"
           onPress={() => void handleReplayOnboarding()}
+          style={{ marginTop: Spacing.sm }}
         />
       </ScrollView>
     </ScreenContainer>
@@ -70,7 +116,7 @@ export default function ProfileTabScreen() {
 const styles = StyleSheet.create({
   content: {
     gap: Spacing.md,
-    paddingBottom: 100,
+    paddingBottom: 110,
   },
   card: {
     gap: Spacing.xs,

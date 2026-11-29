@@ -3,7 +3,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1.catalogue import router as catalogue_router
 from app.api.v1.health import router as health_router
+from app.api.v1.profiles import router as profiles_router
+from app.api.v1.routines import router as routines_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 
@@ -32,6 +35,9 @@ def create_app() -> FastAPI:
 
     app.include_router(health_router, prefix=settings.API_V1_PREFIX)
     app.include_router(health_router)
+    app.include_router(profiles_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(catalogue_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(routines_router, prefix=settings.API_V1_PREFIX)
     return app
 
 
