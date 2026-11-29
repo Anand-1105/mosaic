@@ -1,19 +1,26 @@
 import * as SecureStore from 'expo-secure-store';
 
 import type {
+  AnswerOption,
+  AssessmentQuestion,
   Brand,
+  ConversationalAssessmentResult,
   MilestoneBadge,
   MilestoneCheckResult,
   NotificationPreferences,
   ProductDetail,
+  ProductPreferences,
   ProductSummary,
   ProgressPhoto,
   ProgressPhotoList,
+  RecommendationsResult,
+  RecommendedProductItem,
   Routine,
   RoutineItem,
   RoutineSummaryStats,
   StreakSummary,
   UserProfile,
+  WellnessProfile,
 } from '../types/api';
 import type { ChatMessage, ChatResponse, OcrScanResponse } from '../types/chat';
 import type { ThemeId } from '../types/theme';
@@ -329,6 +336,56 @@ export class ApiClient {
     return this.request<NotificationPreferences>('/notifications/preferences', {
       method: 'PUT',
       body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Phase 5: Personalisation & Adaptive Assessment ---
+  async getWellnessProfile(): Promise<WellnessProfile> {
+    return this.request<WellnessProfile>('/personalisation/profile');
+  }
+
+  async updateWellnessProfile(payload: Partial<WellnessProfile>): Promise<WellnessProfile> {
+    return this.request<WellnessProfile>('/personalisation/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getInitialAssessmentQuestion(domain: string = 'skincare'): Promise<AssessmentQuestion> {
+    return this.request<AssessmentQuestion>(`/personalisation/assessment/initial?domain=${domain}`);
+  }
+
+  async submitAssessmentAnswer(payload: {
+    question_key: string;
+    domain: string;
+    selected_option_keys: string[];
+    notes?: string;
+  }): Promise<ConversationalAssessmentResult> {
+    return this.request<ConversationalAssessmentResult>('/personalisation/assessment/answer', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getProductPreferences(): Promise<ProductPreferences> {
+    return this.request<ProductPreferences>('/personalisation/preferences');
+  }
+
+  async updateProductPreferences(payload: Partial<ProductPreferences>): Promise<ProductPreferences> {
+    return this.request<ProductPreferences>('/personalisation/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getRecommendations(): Promise<RecommendationsResult> {
+    return this.request<RecommendationsResult>('/personalisation/recommendations');
+  }
+
+  async submitRecommendationFeedback(productId: string, feedback: string): Promise<void> {
+    return this.request<void>(`/personalisation/recommendations/${productId}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify({ feedback }),
     });
   }
 }

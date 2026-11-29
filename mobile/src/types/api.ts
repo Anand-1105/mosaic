@@ -156,3 +156,91 @@ export interface NotificationPreferences {
   timezone: string;
   updated_at: string;
 }
+
+// -----------------------------------------------------------------------------
+// Phase 5: Personalisation & Adaptive Assessment
+// -----------------------------------------------------------------------------
+export interface AnswerOption {
+  key: string;
+  label: string;
+  is_unsure: boolean;
+  follow_up_hint?: string;
+}
+
+export interface AssessmentQuestion {
+  question_key: string;
+  domain: string;
+  prompt: string;
+  mosi_dialogue: string;
+  mosi_state: 'greeting' | 'thinking' | 'listening' | 'responding' | 'encouraging' | 'celebrating';
+  options: AnswerOption[];
+  allows_multiple: boolean;
+  can_skip: boolean;
+}
+
+export interface ConversationalAssessmentResult {
+  next_question?: AssessmentQuestion;
+  is_completed: boolean;
+  provisional_classification?: {
+    domain: string;
+    type_key: string;
+    display_name: string;
+    confidence: number;
+    explanation: string;
+    is_sensitive?: boolean;
+  };
+  mosi_explanation?: string;
+  current_step: string;
+  total_answered: number;
+}
+
+export interface WellnessProfile {
+  id: string;
+  user_id: string;
+  shopping_for: string;
+  selected_categories: string[];
+  stated_concerns: string[];
+  characteristics: Record<string, any>;
+  provisional_classifications: Record<string, any>;
+  user_confirmed_classifications: Record<string, any>;
+  is_completed: boolean;
+  completion_step: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductPreferences {
+  user_id: string;
+  current_products_used: string[];
+  preferred_ingredients: string[];
+  avoid_ingredients: string[];
+  known_sensitivities: string[];
+  routine_complexity: string;
+  budget_preference: string;
+  preferred_formats: string[];
+  updated_at: string;
+}
+
+export interface RecommendedProductItem {
+  product_id: string;
+  title: string;
+  brand_id: string;
+  brand_name: string;
+  category: string;
+  subtitle?: string;
+  key_ingredients: string[];
+  why_recommended: string;
+  usage_guidance: string;
+  precautions: string;
+  source_citations: string[];
+  suitability_score: number;
+  is_saved: boolean;
+}
+
+export interface RecommendationsResult {
+  items: RecommendedProductItem[];
+  summary_message: string;
+  matched_concerns: string[];
+  classified_skin_type?: string;
+  classified_scalp_type?: string;
+}

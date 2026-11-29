@@ -121,5 +121,53 @@
 
 ---
 
-## Phase 5: Polish & Release (Pending)
+## Phase 5: AI-Guided Onboarding & Personalisation Engine (Completed & Verified)
+- **Status**: Completed & Verified
+- **Delivered**:
+  1. **Mandatory Security & JWKS Cryptographic Audit**:
+     - Inspected the live Supabase authentication configuration at `https://zstlcmnaawnlxgnvepyu.supabase.co/auth/v1/.well-known/jwks.json`.
+     - Confirmed that the live Supabase project signs tokens using an asymmetric Elliptic Curve key (`alg: ES256`, curve `P-256`, `kid: 5af90237-f136-4cfe-84af-6e7f8952a857`).
+     - Upgraded `_verify_jwt_token` in `backend/app/middleware/auth.py` with multi-algorithm cryptographic verification: dynamically retrieves and caches the Supabase public ES256 JWKS key for asymmetric tokens while supporting HS256 verification using `SUPABASE_JWT_SECRET` for testing/local tokens.
+     - Rejected forged, expired, and unverified tokens across all endpoints.
+  2. **Product Catalogue & Clinical Evidence Audit**:
+     - Audited remote Supabase tables `products`, `product_ingredients`, and `product_information_sources`.
+     - Verified all 6 active products across Man Matters, Be Bodywise, and Little Joys with formulation percentages (e.g. 3% Redensyl, 10% Niacinamide, Algal DHA, Sprouted Ragi) and PubMed citations.
+     - Enforced strict grounding rules ensuring recommendations and "Why Mosi recommended this" never invent clinical claims.
+  3. **Phase 5 Database Schema & Security Migrations** (`supabase/migrations/20261129_003_phase5_personalisation.sql`):
+     - `wellness_assessments`: Tracks `shopping_for`, `selected_categories`, `stated_concerns`, `characteristics`, `provisional_classifications`, `user_confirmed_classifications`, and completion status.
+     - `assessment_answers`: Logs sequential Q&A answers, unsure responses, and timestamps with RLS `auth.uid() = user_id`.
+     - `user_product_preferences`: Stores ingredient sensitivities, avoid list, routine complexity, and budget preference.
+     - `recommendation_history`: Records generated recommendations, matched concerns, suitability scores, and user feedback.
+  4. **Mosi AI Diagnostic Assessment Engine** (`backend/app/services/assessment.py`):
+     - Implemented the signature **"I don't know, help me"** conversational assessment.
+     - Supports branching diagnostic trees for skincare (feel after wash, blotting test, pore appearance, sensitivity) and haircare (sebum accumulation speed, scratch test, flake classification).
+     - Asks one question at a time, synthesizes multiple answers into validated provisional classifications, and never blocks onboarding if AI is unreachable.
+  5. **Grounded Personalised Recommendation Engine** (`backend/app/services/recommendations.py`):
+     - Maps user concerns, confirmed skin/scalp types, and brand preferences directly to verified products.
+     - Enforces ingredient avoidance filters and strict child/adult guardrails for Little Joys vs. adult lines.
+     - Every recommendation outputs a grounded **"Why Mosi recommended this"** explanation, active ingredients, usage directions, and precautions.
+  6. **API Endpoints** (`backend/app/api/v1/personalisation.py`):
+     - `GET /api/v1/personalisation/profile` & `PUT /api/v1/personalisation/profile`.
+     - `GET /api/v1/personalisation/assessment/initial?domain=skincare|haircare`.
+     - `POST /api/v1/personalisation/assessment/answer`: Returns next sequential question or synthesized provisional classification.
+     - `GET /api/v1/personalisation/preferences` & `PUT /api/v1/personalisation/preferences`.
+     - `GET /api/v1/personalisation/recommendations`: Grounded recommendations with factual rationales.
+     - `POST /api/v1/personalisation/recommendations/{product_id}/feedback`.
+  7. **Mobile UI Adaptive Onboarding Flow**:
+     - `mobile/app/(onboarding)/personalisation.tsx`: Redesigned into an adaptive multi-step experience:
+       - **Step A**: Wellness interest selection (Skin & bodycare, Hair & scalp, Hair growth, Personal care, Children's nutrition, General wellness).
+       - **Step B**: Dynamic category-driven concerns.
+       - **Step C**: Personal characteristics with interactive **"Not sure? Ask Mosi"** modal launching the conversational assessment.
+       - **Step D**: Routine complexity preferences and Little Joys parental safeguards.
+     - `mobile/app/(onboarding)/welcome-home.tsx`: Displays synthesized wellness profile, identified characteristics, and tailored product recommendations before entering the home dashboard.
+  8. **Testing & Regression Suite**:
+     - Full backend pytest suite: **19/19 tests passing** (`tests/test_phase5.py` verifying profiles, assessment Q&A flow, provisional classification, grounded recommendations, and feedback).
+     - Mobile TypeScript check: **0 errors** (`npx tsc --noEmit` passed).
+     - Mobile unit tests: **3/3 passed**.
+     - Expo Doctor: **20/20 checks passed**.
+     - Metro production bundle exports: Android (`dist-android`) and Web (`dist-web`) compiled cleanly.
+
+---
+
+## Phase 6: Polish & Release (Pending)
 - Not started.

@@ -151,3 +151,14 @@ class GroqRAGService:
                 attempts += 1
 
         raise RuntimeError(f"All GroqCloud API keys exhausted. Last error: {str(last_error)}")
+
+
+_groq_rag_service: Optional[GroqRAGService] = None
+
+
+def get_groq_ai_service() -> GroqRAGService:
+    global _groq_rag_service
+    if _groq_rag_service is None:
+        from app.repositories.core import get_repository
+        _groq_rag_service = GroqRAGService(get_repository())
+    return _groq_rag_service

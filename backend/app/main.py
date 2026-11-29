@@ -8,6 +8,7 @@ from app.api.v1.catalogue import router as catalogue_router
 from app.api.v1.gallery import router as gallery_router
 from app.api.v1.health import router as health_router
 from app.api.v1.notifications import router as notifications_router
+from app.api.v1.personalisation import router as personalisation_router
 from app.api.v1.profiles import router as profiles_router
 from app.api.v1.routines import router as routines_router
 from app.api.v1.streaks import router as streaks_router
@@ -55,6 +56,7 @@ def create_app() -> FastAPI:
     app.include_router(gallery_router, prefix=settings.API_V1_PREFIX)
     app.include_router(streaks_router, prefix=settings.API_V1_PREFIX)
     app.include_router(notifications_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(personalisation_router, prefix=settings.API_V1_PREFIX)
     return app
 
 
