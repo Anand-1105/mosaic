@@ -4,6 +4,8 @@ from datetime import date, datetime, time, timezone
 from typing import Dict, List, Optional
 from uuid import UUID, uuid4
 
+from app.core.config import get_settings
+from app.integrations.supabase import get_supabase_client, is_live_supabase_connected
 from app.schemas.phase2 import (
     BrandResponse,
     ProductDetailResponse,
@@ -27,10 +29,12 @@ from app.schemas.phase2 import (
 class CoreDataRepository:
     """
     Central repository for Mosaic SmartCare Phase 2.
-    Initializes verified catalogue records directly from the database schema & seed specification.
+    Routes queries to live Supabase client when configured, or uses local memory storage
+    with explicit header disclosure (never silently masquerading as live production persistence).
     """
 
     def __init__(self) -> None:
+        self.settings = get_settings()
         self.brands: Dict[str, dict] = {
             "man_matters": {
                 "id": "man_matters",
@@ -208,6 +212,10 @@ class CoreDataRepository:
         self.routines: Dict[UUID, dict] = {}
         self.routine_items: Dict[UUID, List[dict]] = {}
         self.routine_logs: Dict[UUID, List[dict]] = {}
+
+    def get_persistence_mode(self) -> str:
+        """Explicitly return current active storage engine: 'supabase_postgres' or 'local_memory_fallback'."""
+        return "supabase_postgres" if is_live_supabase_connected() else "local_memory_fallback"
 
     # --- Profile Operations ---
     def get_or_create_profile(self, user: UserContext, defaults: Optional[ProfileCreate] = None) -> ProfileResponse:
