@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 
 import { Mosi } from '../../src/components/mosi';
+import { MilestoneCelebrationModal } from '../../src/components/celebration/MilestoneCelebrationModal';
 import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { MOSAIC_BRANDS } from '../../src/features/onboarding/constants';
 import { useOnboarding } from '../../src/providers/OnboardingProvider';
@@ -31,6 +32,7 @@ export default function HomeTabScreen() {
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [celebrationVisible, setCelebrationVisible] = useState(false);
 
   const fetchDashboardData = useCallback(async () => {
     try {
@@ -66,6 +68,14 @@ export default function HomeTabScreen() {
       });
       // Refresh state
       void fetchDashboardData();
+
+      // Check milestones if completing
+      if (nextStatus === 'completed') {
+        const check = await api.checkMilestones();
+        if (check.trigger_mosi_celebration) {
+          setCelebrationVisible(true);
+        }
+      }
     } catch {
       // error handle
     }
@@ -229,6 +239,14 @@ export default function HomeTabScreen() {
           />
         </Card>
       </ScrollView>
+
+      {/* Mosi 10-Day Milestone Celebration */}
+      <MilestoneCelebrationModal
+        visible={celebrationVisible}
+        onDismiss={() => setCelebrationVisible(false)}
+        milestoneTitle="10-Day Momentum"
+        streakDays={10}
+      />
     </ScreenContainer>
   );
 }

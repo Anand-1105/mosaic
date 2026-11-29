@@ -100,3 +100,59 @@ export interface UserProfile {
   created_at: string;
   updated_at: string;
 }
+
+// -----------------------------------------------------------------------------
+// Phase 4: Gallery, Streaks, Notifications
+// -----------------------------------------------------------------------------
+export interface ProgressPhoto {
+  id: string;
+  user_id: string;
+  cloudinary_public_id: string;
+  secure_url: string;
+  caption?: string;
+  category: 'skin' | 'hair' | 'wellness' | 'overall';
+  notes?: string;
+  taken_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProgressPhotoList {
+  items: ProgressPhoto[];
+  total: number;
+}
+
+export interface MilestoneBadge {
+  key: string;
+  title: string;
+  target_days: number;
+  unlocked: boolean;
+  unlocked_at?: string;
+}
+
+export interface StreakSummary {
+  current_streak: number;
+  longest_streak: number;
+  total_completions: number;
+  last_completed_date?: string;
+  milestones: MilestoneBadge[];
+  active_routines_count: number;
+}
+
+export interface MilestoneCheckResult {
+  newly_unlocked: MilestoneBadge[];
+  trigger_mosi_celebration: boolean;
+  current_streak: number;
+}
+
+export interface NotificationPreferences {
+  user_id: string;
+  reminders_enabled: boolean;
+  morning_reminder_time: string;
+  evening_reminder_time: string;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  timezone: string;
+  updated_at: string;
+}

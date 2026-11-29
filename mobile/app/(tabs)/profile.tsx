@@ -82,6 +82,26 @@ export default function ProfileTabScreen() {
           </Card>
         </Pressable>
 
+        {/* Notifications & Reminders Row */}
+        <Pressable
+          onPress={() => router.push('/settings/notifications' as never)}
+          accessibilityRole="button"
+          accessibilityLabel="Notification and reminder settings"
+        >
+          <Card style={styles.rowCard}>
+            <View style={styles.rowLeft}>
+              <Ionicons name="notifications-outline" size={20} color={theme.colors.accent} />
+              <View>
+                <AppText variant="title">Smart Notifications</AppText>
+                <AppText variant="caption" tone="secondary">
+                  Daily reminders, quiet hours & schedule
+                </AppText>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+          </Card>
+        </Pressable>
+
         {/* Brand Preferences Row */}
         <Pressable
           onPress={() => router.push('/(onboarding)/brands' as never)}

@@ -5,9 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.ai_ocr import router as ai_ocr_router
 from app.api.v1.catalogue import router as catalogue_router
+from app.api.v1.gallery import router as gallery_router
 from app.api.v1.health import router as health_router
+from app.api.v1.notifications import router as notifications_router
 from app.api.v1.profiles import router as profiles_router
 from app.api.v1.routines import router as routines_router
+from app.api.v1.streaks import router as streaks_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.integrations.supabase import is_live_supabase_connected
@@ -49,6 +52,9 @@ def create_app() -> FastAPI:
     app.include_router(catalogue_router, prefix=settings.API_V1_PREFIX)
     app.include_router(routines_router, prefix=settings.API_V1_PREFIX)
     app.include_router(ai_ocr_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(gallery_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(streaks_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(notifications_router, prefix=settings.API_V1_PREFIX)
     return app
 
 

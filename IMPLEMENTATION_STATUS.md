@@ -80,8 +80,44 @@
 
 ---
 
-## Phase 4: Personalisation, Cloudinary Gallery, Streaks & Notifications (Pending)
-- Not started.
+## Phase 4: Personalisation, Cloudinary Gallery, Streaks & Notifications (Completed & Verified)
+- **Status**: Completed & Verified
+- **Delivered**:
+  1. **Pre-Implementation Security & Cryptographic Audit**:
+     - Upgraded `get_current_user` in `backend/app/middleware/auth.py` to cryptographically verify Supabase JWT signatures using `SUPABASE_JWT_SECRET` with the `HS256` algorithm. Expired tokens, invalid signatures, and tampered subjects are rejected with 401 Unauthorized.
+     - Confirmed remote Supabase PostgreSQL connectivity and verified live tables and schemas.
+  2. **Phase 4 Supabase Migrations & Row Level Security** (`supabase/migrations/20261129_002_phase4_personalisation.sql`):
+     - `progress_photos`: User-isolated private photos with foreign key to `profiles(id)`, `auth.uid() = user_id` RLS policies, indexed by `(user_id, taken_at DESC)`.
+     - `user_achievements`: Idempotent milestone tracking (`milestone_key`, `streak_days`, `celebrated_at`) with unique constraint on `(user_id, milestone_key)`.
+     - `push_devices`: Expo device token registry with active flags and device platform metadata.
+     - `notification_preferences`: Quiet hours, reminder times, timezone preferences with user ownership.
+  3. **Backend Cloudinary Service & Gallery Endpoints**:
+     - `backend/app/services/cloudinary.py`: Backend-mediated authenticated uploads, private secure URLs, and asset destruction. Cloudinary credentials remain strictly confidential on the backend.
+     - `GET /api/v1/gallery`: Chronological list of authenticated user's private progress photos with category filters.
+     - `POST /api/v1/gallery/upload`: Multipart upload with MIME validation (JPEG, PNG, WebP), file size limits (10MB), and Supabase metadata persistence.
+     - `DELETE /api/v1/gallery/{photo_id}`: Deletes image asset from Cloudinary and deletes database record with strict ownership checks.
+  4. **Routine Streaks & Milestone System**:
+     - `backend/app/repositories/phase4.py`: Timezone-aware streak calculation based on routine completions (not product consumption), supporting multiple routines and duplicate-completion protection.
+     - `GET /api/v1/streaks/summary`: Returns current streak, longest streak, total completed days, and milestones for 3, 7, 10, 30, and 100 days.
+     - `POST /api/v1/streaks/check-milestone`: Idempotent unlock mechanism returning `trigger_mosi_celebration: true` when reaching the 10-day milestone.
+  5. **Mosi 10-Day Celebration Experience**:
+     - `mobile/src/components/celebration/MilestoneCelebrationModal.tsx`: Confetti particle rain animation, Mosi mascot in `celebrating` state, encouraging milestone copy, dismiss button, and single-fire execution.
+     - Integrated into Home dashboard routine completion flow and My Journey milestone check.
+  6. **Expo Push Notifications & Smart Reminders**:
+     - `backend/app/services/notifications.py`: Expo Push Notification delivery integration (`https://exp.host/--/api/v2/push/send`) honoring quiet hours and ensuring zero sensitive medical/progress photo disclosure in push payloads.
+     - `POST /api/v1/notifications/devices` and `DELETE /api/v1/notifications/devices/{token}`.
+     - `GET /api/v1/notifications/preferences` and `PUT /api/v1/notifications/preferences`.
+     - `mobile/app/settings/notifications.tsx`: Mobile settings UI to request notification permissions, register device tokens, configure morning/evening reminder times, and set quiet hours.
+  7. **Mobile My Journey Screen** (`mobile/app/(tabs)/journey.tsx`):
+     - Consistency streak dashboard showing current & longest streaks and milestone badge states.
+     - Private progress photo gallery with category filters (`Skin`, `Hair`, `Wellness`, `Overall`), date formatting, full-screen detail view with notes, and deletion option.
+     - `expo-image-picker` integration to upload private progress snapshots directly to backend.
+  8. **Verification & Testing Results**:
+     - Backend pytest suite: 16/16 tests passing (`tests/test_phase4.py` verifying upload, cross-user isolation, streak calculation, milestone idempotency, and push device registration).
+     - Mobile TypeScript check: 0 errors (`npx tsc --noEmit` passed).
+     - Mobile unit tests: 3/3 passed.
+     - Expo Doctor: 20/20 checks passed.
+     - Metro production bundle exports: Android (`dist-android`) and Web (`dist-web`) compiled cleanly.
 
 ---
 

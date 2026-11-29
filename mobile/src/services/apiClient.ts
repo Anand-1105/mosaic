@@ -2,11 +2,17 @@ import * as SecureStore from 'expo-secure-store';
 
 import type {
   Brand,
+  MilestoneBadge,
+  MilestoneCheckResult,
+  NotificationPreferences,
   ProductDetail,
   ProductSummary,
+  ProgressPhoto,
+  ProgressPhotoList,
   Routine,
   RoutineItem,
   RoutineSummaryStats,
+  StreakSummary,
   UserProfile,
 } from '../types/api';
 import type { ChatMessage, ChatResponse, OcrScanResponse } from '../types/chat';
@@ -246,6 +252,82 @@ export class ApiClient {
   async scanLabelOcr(payload: { image_base64?: string; manual_text?: string }): Promise<OcrScanResponse> {
     return this.request<OcrScanResponse>('/scans/ocr', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  // --- Phase 4: Gallery, Streaks & Notifications ---
+  async getProgressPhotos(category?: string): Promise<ProgressPhotoList> {
+    const query = category ? `?category=${category}` : '';
+    return this.request<ProgressPhotoList>(`/gallery${query}`);
+  }
+
+  async uploadProgressPhoto(formData: FormData): Promise<ProgressPhoto> {
+    const url = `${API_CONFIG.baseUrl}/gallery/upload`;
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers['Authorization'] = `Bearer ${this.token}`;
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      let errMessage = `HTTP ${res.status}: ${res.statusText}`;
+      try {
+        const body = await res.json();
+        if (body?.detail) {
+          errMessage = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+        }
+      } catch {}
+      throw new Error(errMessage);
+    }
+    return await res.json();
+  }
+
+  async deleteProgressPhoto(photoId: string): Promise<void> {
+    return this.request<void>(`/gallery/${photoId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getStreakSummary(): Promise<StreakSummary> {
+    return this.request<StreakSummary>('/streaks/summary');
+  }
+
+  async checkMilestones(): Promise<MilestoneCheckResult> {
+    return this.request<MilestoneCheckResult>('/streaks/check-milestone', {
+      method: 'POST',
+    });
+  }
+
+  async registerPushDevice(payload: {
+    expo_push_token: string;
+    device_name?: string;
+    platform?: string;
+  }): Promise<any> {
+    return this.request('/notifications/devices', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async unregisterPushDevice(token: string): Promise<void> {
+    return this.request<void>(`/notifications/devices/${token}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async getNotificationPreferences(): Promise<NotificationPreferences> {
+    return this.request<NotificationPreferences>('/notifications/preferences');
+  }
+
+  async updateNotificationPreferences(
+    payload: Partial<NotificationPreferences>
+  ): Promise<NotificationPreferences> {
+    return this.request<NotificationPreferences>('/notifications/preferences', {
+      method: 'PUT',
       body: JSON.stringify(payload),
     });
   }
