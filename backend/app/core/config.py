@@ -33,7 +33,17 @@ class Settings(BaseSettings):
     SUPABASE_JWT_SECRET: str = ""
 
     GROQ_API_KEY: str = ""
-    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_API_KEYS: str = ""
+    GROQ_MODEL: str = "qwen/qwen3.8-27b"
+
+    @property
+    def groq_keys_list(self) -> List[str]:
+        keys = []
+        if self.GROQ_API_KEYS:
+            keys.extend([k.strip() for k in self.GROQ_API_KEYS.split(",") if k.strip()])
+        if self.GROQ_API_KEY and self.GROQ_API_KEY not in keys:
+            keys.insert(0, self.GROQ_API_KEY)
+        return keys
 
     TESSERACT_CMD: str = ""
 

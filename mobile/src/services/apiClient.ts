@@ -9,6 +9,7 @@ import type {
   RoutineSummaryStats,
   UserProfile,
 } from '../types/api';
+import type { ChatMessage, ChatResponse, OcrScanResponse } from '../types/chat';
 import type { ThemeId } from '../types/theme';
 import { API_CONFIG } from './apiConfig';
 
@@ -232,6 +233,21 @@ export class ApiClient {
 
   async getRoutineSummary(): Promise<RoutineSummaryStats> {
     return this.request<RoutineSummaryStats>('/routines/summary');
+  }
+
+  // --- AI & OCR Methods ---
+  async sendChatMessage(messages: { role: string; content: string }[], brandFocus?: string[]): Promise<ChatResponse> {
+    return this.request<ChatResponse>('/ai/chat', {
+      method: 'POST',
+      body: JSON.stringify({ messages, brand_focus: brandFocus }),
+    });
+  }
+
+  async scanLabelOcr(payload: { image_base64?: string; manual_text?: string }): Promise<OcrScanResponse> {
+    return this.request<OcrScanResponse>('/scans/ocr', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 }
 
