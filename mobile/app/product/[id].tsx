@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 
 import { Mosi } from '../../src/components/mosi';
+import { ExpandableIngredientCard } from '../../src/components/product/ExpandableIngredientCard';
 import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { api } from '../../src/services/apiClient';
 import { Radii, Spacing, useTheme } from '../../src/theme';
@@ -373,126 +374,32 @@ export default function ProductDetailScreen() {
               </AppText>
             ) : intelligenceItems.length > 0
               ? intelligenceItems.map((ing) => (
-                  <View
+                  <ExpandableIngredientCard
                     key={ing.id}
-                    style={[
-                      styles.enhancedIngredientItem,
-                      { borderBottomColor: theme.colors.borderSubtle },
-                    ]}
-                  >
-                    <View style={styles.ingHeader}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <AppText variant="body" style={{ fontWeight: '700' }}>
-                          {ing.name}
-                        </AppText>
-                        {ing.verified_concentration ? (
-                          <View style={[styles.concentrationBadge, { backgroundColor: theme.colors.accentSoft }]}>
-                            <AppText variant="micro" tone="primary" style={{ fontWeight: '700' }}>
-                              {ing.verified_concentration}
-                            </AppText>
-                          </View>
-                        ) : null}
-                      </View>
-                      {ing.is_key_active ? (
-                        <View style={[styles.activePill, { backgroundColor: theme.colors.accentSoft }]}>
-                          <AppText variant="micro" tone="primary" style={{ fontWeight: '600' }}>
-                            ACTIVE
-                          </AppText>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    {/* What is it? */}
-                    <View style={styles.qaBlock}>
-                      <AppText variant="micro" tone="muted" style={{ fontWeight: '700' }}>
-                        WHAT IS IT?
-                      </AppText>
-                      <AppText variant="caption" tone="secondary">
-                        {ing.what_is_it}
-                      </AppText>
-                    </View>
-
-                    {/* What does it do? */}
-                    <View style={styles.qaBlock}>
-                      <AppText variant="micro" tone="muted" style={{ fontWeight: '700' }}>
-                        WHAT DOES IT DO?
-                      </AppText>
-                      <AppText variant="caption" tone="secondary">
-                        {ing.what_it_does}
-                      </AppText>
-                    </View>
-
-                    {/* Why might it matter to you? */}
-                    {ing.why_it_matters_to_user ? (
-                      <View style={[styles.qaBlock, styles.matterToYouBox, { backgroundColor: theme.colors.surfaceMuted }]}>
-                        <AppText variant="micro" tone="accent" style={{ fontWeight: '700' }}>
-                          WHY MIGHT IT MATTER TO YOU?
-                        </AppText>
-                        <AppText variant="caption" tone="primary">
-                          {ing.why_it_matters_to_user}
-                        </AppText>
-                      </View>
-                    ) : null}
-
-                    {/* Precautions */}
-                    {ing.precautions ? (
-                      <View style={styles.ingPrecautionBox}>
-                        <Ionicons name="information-circle-outline" size={14} color={theme.colors.warning} />
-                        <AppText variant="micro" tone="secondary" style={{ flex: 1 }}>
-                          {ing.precautions}
-                        </AppText>
-                      </View>
-                    ) : null}
-
-                    {/* Evidence links */}
-                    {ing.evidence_urls.length > 0 ? (
-                      <Pressable
-                        onPress={() => void Linking.openURL(ing.evidence_urls[0])}
-                        style={styles.evidenceLinkRow}
-                      >
-                        <Ionicons name="open-outline" size={13} color={theme.colors.accent} />
-                        <AppText variant="micro" tone="accent" style={{ fontWeight: '600' }}>
-                          Verified Clinical Study (PubMed)
-                        </AppText>
-                      </Pressable>
-                    ) : null}
-
-                    {ing.inci_name ? (
-                      <AppText variant="micro" tone="muted" style={{ marginTop: 2 }}>
-                        INCI: {ing.inci_name}
-                      </AppText>
-                    ) : null}
-                  </View>
+                    name={ing.name}
+                    declared_concentration={ing.verified_concentration}
+                    is_key_active={ing.is_key_active}
+                    is_verified_fact={true}
+                    what_is_it={ing.what_is_it}
+                    what_does_it_do={ing.what_it_does}
+                    why_it_matters_to_user={ing.why_it_matters_to_user}
+                    precautions={ing.precautions}
+                    evidence_level="well_established"
+                    evidence_provenance="Mosaic Clinical Formulation Dossier"
+                    evidence_url={ing.evidence_urls[0] || undefined}
+                    inci_name={ing.inci_name}
+                  />
                 ))
               : product.ingredients.map((ing) => (
-                  <View
+                  <ExpandableIngredientCard
                     key={ing.id}
-                    style={[
-                      styles.ingredientItem,
-                      { borderBottomColor: theme.colors.borderSubtle },
-                    ]}
-                  >
-                    <View style={styles.ingHeader}>
-                      <AppText variant="body" style={{ fontWeight: '600' }}>
-                        {ing.name}
-                      </AppText>
-                      {ing.is_key_active ? (
-                        <View style={[styles.activePill, { backgroundColor: theme.colors.accentSoft }]}>
-                          <AppText variant="micro" tone="primary" style={{ fontWeight: '600' }}>
-                            ACTIVE
-                          </AppText>
-                        </View>
-                      ) : null}
-                    </View>
-                    <AppText variant="caption" tone="secondary">
-                      Purpose: {ing.purpose}
-                    </AppText>
-                    {ing.inci_name ? (
-                      <AppText variant="micro" tone="muted">
-                        INCI: {ing.inci_name}
-                      </AppText>
-                    ) : null}
-                  </View>
+                    name={ing.name}
+                    is_key_active={ing.is_key_active}
+                    is_verified_fact={true}
+                    what_is_it={ing.purpose}
+                    what_does_it_do={ing.description || ing.purpose}
+                    inci_name={ing.inci_name}
+                  />
                 ))}
           </View>
         </Card>

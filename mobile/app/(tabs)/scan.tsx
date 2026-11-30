@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 
 import { Mosi } from '../../src/components/mosi';
+import { ExpandableIngredientCard } from '../../src/components/product/ExpandableIngredientCard';
 import { AppText, Button, Card, Chip, ScreenContainer } from '../../src/components/ui';
 import {
   addOrReplacePanel,
@@ -674,60 +675,39 @@ export default function UniversalScannerTabScreen() {
 
             {/* C. Ingredient Breakdown */}
             <Card elevated style={styles.card}>
-              <AppText variant="title">
-                Ingredient Breakdown ({report.ingredient_breakdown.length})
-              </AppText>
+              <View style={styles.rowBetween}>
+                <AppText variant="title">
+                  Ingredient Breakdown ({report.ingredient_breakdown.length})
+                </AppText>
+                <View style={[styles.badge, { backgroundColor: '#FFFBEB', borderColor: '#D97706', borderWidth: 1 }]}>
+                  <AppText variant="micro" style={{ color: '#92400E', fontWeight: '700' }}>
+                    EXTRACTED CLAIMS
+                  </AppText>
+                </View>
+              </View>
               {report.ingredient_breakdown.length === 0 ? (
                 <AppText variant="caption" tone="secondary">
                   No readable ingredients were extracted. Edit the OCR text to add ingredients and re-analyse.
                 </AppText>
               ) : (
-                report.ingredient_breakdown.map((ing, idx) => (
-                  <View
-                    key={`${ing.name}-${idx}`}
-                    style={[styles.ingItem, { borderBottomColor: theme.colors.borderSubtle }]}
-                  >
-                    <View style={styles.rowBetween}>
-                      <AppText variant="body" style={{ fontWeight: '700' }}>
-                        {ing.name}
-                      </AppText>
-                      {ing.declared_concentration ? (
-                        <View style={[styles.badge, { backgroundColor: theme.colors.accentSoft }]}>
-                          <AppText variant="micro" tone="primary" style={{ fontWeight: '700' }}>
-                            {ing.declared_concentration}
-                          </AppText>
-                        </View>
-                      ) : null}
-                    </View>
-                    <AppText variant="caption" tone="secondary">
-                      <AppText variant="caption" style={{ fontWeight: '600' }}>What it is: </AppText>
-                      {ing.what_is_it}
-                    </AppText>
-                    <AppText variant="caption" tone="secondary">
-                      <AppText variant="caption" style={{ fontWeight: '600' }}>What it does: </AppText>
-                      {ing.what_does_it_do}
-                    </AppText>
-                    <AppText variant="caption" tone="primary">
-                      <AppText variant="caption" style={{ fontWeight: '600' }}>Why it matters: </AppText>
-                      {ing.why_it_matters_to_user}
-                    </AppText>
-                    {ing.precautions ? (
-                      <AppText variant="micro" tone="muted">
-                        Precaution: {ing.precautions}
-                      </AppText>
-                    ) : null}
-                    <AppText variant="micro" tone="muted">
-                      Evidence ({ing.evidence_level.replace(/_/g, ' ')}): {ing.evidence_provenance}
-                    </AppText>
-                    {ing.evidence_url ? (
-                      <Pressable onPress={() => void Linking.openURL(ing.evidence_url!)}>
-                        <AppText variant="micro" tone="accent" style={{ fontWeight: '600' }}>
-                          View Verified Citation ↗
-                        </AppText>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                ))
+                <View style={{ gap: Spacing.xs, marginTop: Spacing.xxs }}>
+                  {report.ingredient_breakdown.map((ing, idx) => (
+                    <ExpandableIngredientCard
+                      key={`${ing.name}-${idx}`}
+                      name={ing.name}
+                      declared_concentration={ing.declared_concentration}
+                      is_key_active={Boolean(ing.declared_concentration)}
+                      is_verified_fact={report.identification.is_mosaic_catalogue}
+                      what_is_it={ing.what_is_it}
+                      what_does_it_do={ing.what_does_it_do}
+                      why_it_matters_to_user={ing.why_it_matters_to_user}
+                      precautions={ing.precautions}
+                      evidence_level={ing.evidence_level}
+                      evidence_provenance={ing.evidence_provenance}
+                      evidence_url={ing.evidence_url}
+                    />
+                  ))}
+                </View>
               )}
             </Card>
 
