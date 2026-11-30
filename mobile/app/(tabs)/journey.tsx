@@ -41,6 +41,7 @@ export default function JourneyTabScreen() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Selected photo for detail view
   const [activePhoto, setActivePhoto] = useState<ProgressPhoto | null>(null);
@@ -58,6 +59,7 @@ export default function JourneyTabScreen() {
 
   const loadData = useCallback(async () => {
     try {
+      setLoadError(null);
       const [photoRes, streakRes] = await Promise.all([
         api.getProgressPhotos(selectedCategory === 'all' ? undefined : selectedCategory),
         api.getStreakSummary(),
@@ -71,8 +73,8 @@ export default function JourneyTabScreen() {
         setCelebrationTitle('10-Day Momentum');
         setCelebrationVisible(true);
       }
-    } catch {
-      // Offline fallback handling
+    } catch (err: any) {
+      setLoadError(err?.message || 'Could not reach private gallery server.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -116,7 +118,7 @@ export default function JourneyTabScreen() {
   };
 
   const handleConfirmUpload = async () => {
-    if (!pendingImageUri) return;
+    if (!pendingImageUri || isUploading) return;
     setIsUploading(true);
     try {
       const formData = new FormData();
@@ -186,6 +188,15 @@ export default function JourneyTabScreen() {
           </View>
           <Mosi state="encouraging" size="md" variant="themed" />
         </View>
+
+        {loadError ? (
+          <Card elevated style={{ marginBottom: Spacing.md, gap: Spacing.xs }}>
+            <AppText variant="caption" tone="secondary">
+              {loadError}
+            </AppText>
+            <Button label="Retry" variant="secondary" onPress={onRefresh} />
+          </Card>
+        ) : null}
 
         {/* Streaks & Consistency Card */}
         <Card style={styles.streakCard} elevated>

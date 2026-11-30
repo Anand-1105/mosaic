@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -33,26 +34,43 @@ export default function HomeTabScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [celebrationVisible, setCelebrationVisible] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [offlineBanner, setOfflineBanner] = useState<string | null>(null);
 
   const fetchDashboardData = useCallback(async () => {
     try {
+      setLoadError(null);
       const [routinesList, summaryStats] = await Promise.all([
         api.getRoutines(),
         api.getRoutineSummary(),
       ]);
       setRoutines(routinesList);
       setStats(summaryStats);
-    } catch {
-      // offline fallback handles it
+
+      const net = api.getNetworkState();
+      if (net.isUsingCachedData || net.queuedCount > 0) {
+        setOfflineBanner(
+          net.queuedCount > 0
+            ? `Offline · ${net.queuedCount} routine completion(s) queued to sync when online.`
+            : 'Offline mode · Showing previously cached routine data.'
+        );
+      } else {
+        setOfflineBanner(null);
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to sync routines.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => {
-    void fetchDashboardData();
-  }, [fetchDashboardData]);
+  useFocusEffect(
+    useCallback(() => {
+      void fetchDashboardData();
+    }, [fetchDashboardData])
+  );
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -60,24 +78,36 @@ export default function HomeTabScreen() {
   };
 
   const handleToggleRoutineStatus = async (routine: Routine) => {
+    if (togglingId === routine.id) return;
     const nextStatus = routine.is_completed_today ? 'skipped' : 'completed';
+    setTogglingId(routine.id);
     try {
-      await api.logRoutine({
+      const logRes = await api.logRoutine({
         routine_id: routine.id,
         status: nextStatus,
       });
-      // Refresh state
+
+      if (logRes?.queuedOffline) {
+        // Reflect optimistic local toggle with honest queued-for-sync disclosure
+        setRoutines((prev) =>
+          prev.map((r) => (r.id === routine.id ? { ...r, is_completed_today: nextStatus === 'completed' } : r))
+        );
+        setOfflineBanner('Offline · Completion saved locally and queued to sync once connected.');
+        return;
+      }
+
       void fetchDashboardData();
 
-      // Check milestones if completing
       if (nextStatus === 'completed') {
         const check = await api.checkMilestones();
         if (check.trigger_mosi_celebration) {
           setCelebrationVisible(true);
         }
       }
-    } catch {
-      // error handle
+    } catch (err: any) {
+      Alert.alert('Update Failed', err?.message || 'Could not update routine status.');
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -109,6 +139,23 @@ export default function HomeTabScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
+        {offlineBanner ? (
+          <Card elevated style={{ backgroundColor: theme.colors.surfaceMuted, padding: Spacing.sm }}>
+            <AppText variant="micro" tone="secondary">
+              {offlineBanner}
+            </AppText>
+          </Card>
+        ) : null}
+
+        {loadError && routines.length === 0 ? (
+          <Card elevated style={{ gap: Spacing.xs }}>
+            <AppText variant="caption" tone="secondary">
+              {loadError}
+            </AppText>
+            <Button label="Retry Sync" variant="secondary" onPress={onRefresh} />
+          </Card>
+        ) : null}
+
         {/* Consistency & Daily Progress Summary Card */}
         <Card elevated style={styles.statsCard}>
           <View style={styles.statsTopRow}>

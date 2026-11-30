@@ -253,5 +253,36 @@
 
 ---
 
-## Phase 7: Polish & Release (Pending)
-- Not started.
+---
+
+## Phase 7: Production Hardening, Application Polish & Release Readiness (Completed — Pending Operational Credentials)
+- **Status**: Engineering Complete & Verified; Operational Sign-off Items Documented Below
+- **Delivered**:
+  1. **Security & Authentication Hardening** (`backend/app/middleware/auth.py`, `backend/app/middleware/security.py`, `backend/app/main.py`, `backend/app/core/logging.py`):
+     - Strict `ES256` JWKS verification (`verify_signature`, `verify_exp`, `verify_aud="authenticated"`, `verify_iss`) with 15-minute TTL cache and zero unverified payload decoding.
+     - Blocked `HS256` downgrade fallback and dev bypasses automatically when `APP_ENV=production`.
+     - Sliding-window rate limiting (`RateLimitMiddleware` for AI, OCR/upload, and default buckets), 12 MB `PayloadSizeLimitMiddleware`, `SecurityHeadersMiddleware`, restricted CORS headers/methods, disabled Swagger docs in production, sanitized 500 error responses, and credential-redacting log filter.
+  2. **Live Supabase Persistence & RLS Completeness** (`backend/app/repositories/core.py`, `phase4.py`, `phase5.py`, `supabase/migrations/20261130_004_phase7_security_hardening.sql`):
+     - Wired `CoreDataRepository` to live Supabase PostgreSQL for verified catalogue reads (with 120s TTL cache) and user-owned CRUD (`profiles`, `user_brands`, `user_products`, `routines`, `routine_items`, `routine_logs`), disabling silent RAM fallbacks in production.
+     - Fixed `Phase4Repository.delete_photo` remote deletion boolean return and timezone-aware streak calculations via `routine_logs`.
+     - Fixed `Phase5Repository.update_wellness_profile` conflict handling and wired `recommendation_history` feedback persistence.
+     - Added Migration `004`: pinned `set_updated_at()` `search_path`, user `DELETE` RLS policies across user-owned tables, unique assessment index, and revoked `anon` grants on private tables.
+  3. **Cloudinary Signed Delivery & Notification Safeguards** (`backend/app/services/cloudinary.py`, `backend/app/services/notifications.py`):
+     - Added `generate_signed_progress_url` for expiring `authenticated` delivery URLs; blocked simulated uploads in `APP_ENV=production`.
+     - Added Windows/Linux-safe `resolve_user_timezone`, daily duplicate reminder prevention (`can_dispatch_daily_reminder`), midnight-spanning quiet hours check, and sensitive key stripping (`sanitize_push_payload`).
+  4. **Mobile Stability, Auth, Offline Resilience & EAS Config** (`mobile/`):
+     - Added root React `<ErrorBoundary>` (`mobile/src/components/ui/ErrorBoundary.tsx`).
+     - Implemented live Supabase Auth REST login/signup/reset/refresh/sign-out in `apiClient.ts` & `auth.tsx`, with `401` token refresh & expiry recovery.
+     - Added `AbortController` timeouts (15s/30s), bounded `GET` retry backoff, explicit `AsyncStorage` cached-read fallback with `"Offline mode"` disclosure banners, safe idempotent `(routine_id, logged_date)` offline routine completion queue (`offlineCache.ts`), and concurrent mutation locks.
+     - Fixed Discover broken navigation route (`/(onboarding)/categories` -> `/(onboarding)/personalisation`), added `useFocusEffect` refresh on Home, graceful empty-ingredient fallback on Product Detail, and cached brand fetching.
+     - Added `mobile/eas.json` (`development`, `preview`, `production`), production permissions/versioning/plugins in `mobile/app.json`, `mobile/.env.example`, and documentation ([SECURITY_AUDIT.md](SECURITY_AUDIT.md), [DEPLOYMENT.md](DEPLOYMENT.md), [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)).
+  5. **Automated Test & Build Results**:
+     - Backend `pytest`: **40/40 passed** (`test_phase7.py` + full regression suite; includes live Supabase JWKS/catalogue verification alongside local/mocked security tests).
+     - Mobile `npx tsc --noEmit`: **0 errors**.
+     - Mobile `npx expo-doctor`: **20/20 checks passed**.
+     - Mobile unit tests (`npm test`): **6/6 passed** (`tests/phase1.test.ts`, `tests/phase7.test.ts`).
+     - Production exports: Web (`1544` modules) and Android (`1943` modules, `4.8MB` HBC) compiled cleanly with **0 leaked secrets** verified in `mobile/dist`.
+  6. **Remaining Operational Blockers Before Public Release**:
+     - Real Cloudinary cloud credentials (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) must be provisioned.
+     - Apply `supabase/migrations/20261130_004_phase7_security_hardening.sql` to remote Supabase.
+     - Run `npx eas init` inside `mobile/` and configure production backend HTTPS domain & store signing credentials.

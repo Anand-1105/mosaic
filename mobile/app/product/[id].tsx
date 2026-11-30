@@ -367,7 +367,11 @@ export default function ProductDetailScreen() {
           </View>
 
           <View style={styles.ingredientList}>
-            {intelligenceItems.length > 0
+            {intelligenceItems.length === 0 && product.ingredients.length === 0 ? (
+              <AppText variant="caption" tone="secondary">
+                Detailed active ingredient records are not yet indexed for this item. Refer to package labeling and precautions above.
+              </AppText>
+            ) : intelligenceItems.length > 0
               ? intelligenceItems.map((ing) => (
                   <View
                     key={ing.id}
@@ -543,7 +547,7 @@ export default function ProductDetailScreen() {
               <TouchableOpacity
                 key={txt}
                 onPress={() => {
-                  void api.submitRecommendationFeedback(product.id, txt.toLowerCase().replace(/ /g, '_'));
+                  void api.submitRecommendationFeedback(product.id, txt.toLowerCase().replace(/ /g, '_')).catch(() => {});
                 }}
                 style={[
                   styles.feedbackPill,

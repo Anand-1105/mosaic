@@ -3,7 +3,6 @@
 from functools import lru_cache
 from typing import List
 
-from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,30 +19,28 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "Mosaic SmartCare API"
     APP_ENV: str = "development"
-    APP_VERSION: str = "0.1.0"
+    APP_VERSION: str = "1.0.0"
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: str = "INFO"
 
     ALLOWED_ORIGINS: str = "http://localhost:8081,http://localhost:19006,http://localhost:8000"
 
-    # External integration credentials
+    # External integration credentials (NEVER expose service_role, JWT secret, Groq, or Cloudinary to client)
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_JWT_SECRET: str = ""
 
+    # Security & hardening controls
+    ALLOW_HS256_FALLBACK: bool = False  # Only honored when APP_ENV != "production"
+    ALLOW_DEV_AUTH_BYPASS: bool = True  # Automatically ignored when APP_ENV == "production"
+    MAX_REQUEST_BODY_BYTES: int = 12 * 1024 * 1024  # 12 MB ceiling
+    REQUEST_TIMEOUT_SECONDS: float = 25.0
+    RATE_LIMIT_ENABLED: bool = True
+
     GROQ_API_KEY: str = ""
     GROQ_API_KEYS: str = ""
     GROQ_MODEL: str = "qwen/qwen3.8-27b"
-
-    @property
-    def groq_keys_list(self) -> List[str]:
-        keys = []
-        if self.GROQ_API_KEYS:
-            keys.extend([k.strip() for k in self.GROQ_API_KEYS.split(",") if k.strip()])
-        if self.GROQ_API_KEY and self.GROQ_API_KEY not in keys:
-            keys.insert(0, self.GROQ_API_KEY)
-        return keys
 
     TESSERACT_CMD: str = ""
 
@@ -58,6 +55,19 @@ class Settings(BaseSettings):
     RATE_LIMIT_OCR: str = "15/minute"
 
     @property
+    def is_production(self) -> bool:
+        return self.APP_ENV.strip().lower() == "production"
+
+    @property
+    def groq_keys_list(self) -> List[str]:
+        keys = []
+        if self.GROQ_API_KEYS:
+            keys.extend([k.strip() for k in self.GROQ_API_KEYS.split(",") if k.strip()])
+        if self.GROQ_API_KEY and self.GROQ_API_KEY not in keys:
+            keys.insert(0, self.GROQ_API_KEY)
+        return keys
+
+    @property
     def allowed_origins_list(self) -> List[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
@@ -66,11 +76,11 @@ class Settings(BaseSettings):
         """Report readiness without exposing secret values."""
         return {
             "supabase": "configured" if (self.SUPABASE_URL and self.SUPABASE_SERVICE_ROLE_KEY) else "awaiting_credentials",
-            "groq": "configured" if self.GROQ_API_KEY else "awaiting_credentials",
+            "groq": "configured" if bool(self.groq_keys_list) else "awaiting_credentials",
             "cloudinary": (
                 "configured"
                 if (self.CLOUDINARY_CLOUD_NAME and self.CLOUDINARY_API_KEY and self.CLOUDINARY_API_SECRET)
-                else "awaiting_credentials"
+                else "awaiting_cloud_name_or_credentials"
             ),
         }
 

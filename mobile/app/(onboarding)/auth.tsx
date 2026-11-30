@@ -5,6 +5,7 @@ import { EditorialOnboardingShell } from '../../src/components/onboarding/Editor
 import { useOnboardingNavigation } from '../../src/components/onboarding/useOnboardingNavigation';
 import { AppText, Button } from '../../src/components/ui';
 import { useOnboarding } from '../../src/providers/OnboardingProvider';
+import { api } from '../../src/services/apiClient';
 import { isSupabaseClientConfigured } from '../../src/services/apiConfig';
 import { Radii, Spacing, Typography, useTheme } from '../../src/theme';
 
@@ -18,6 +19,7 @@ export default function OnboardingAuthScreen() {
   const [authMode, setAuthMode] = useState<AuthMode>('register');
   const [email, setEmail] = useState(state.userEmail ?? '');
   const [password, setPassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -26,6 +28,7 @@ export default function OnboardingAuthScreen() {
   const validateEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
   const handleEmailSubmit = async () => {
+    if (isSubmitting) return;
     setErrorMessage(null);
     setStatusMessage(null);
 
@@ -41,24 +44,42 @@ export default function OnboardingAuthScreen() {
 
     if (!supabaseReady) {
       setErrorMessage(
-        'Live Supabase authentication is awaiting EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY (Phase 2). Use "Continue setup locally" below to proceed with Phase 1.',
+        'Live Supabase authentication requires EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY. Use "Continue setup locally" below.',
       );
       return;
     }
 
-    // Phase 2 will execute live Supabase Auth + FastAPI profile sync here.
-    await setAuthSession('authenticated', email.trim());
-    goToStep('welcome-home', { useThemedBlob: true });
+    setIsSubmitting(true);
+    try {
+      if (authMode === 'register') {
+        const res = await api.signUpWithEmail(email, password);
+        if (res.requiresEmailConfirmation) {
+          setStatusMessage('Account created! Please check your email to confirm, then sign in.');
+          setAuthMode('login');
+          return;
+        }
+        await setAuthSession('authenticated', res.userEmail);
+        goToStep('welcome-home', { useThemedBlob: true });
+      } else if (authMode === 'login') {
+        const res = await api.signInWithEmail(email, password);
+        await setAuthSession('authenticated', res.userEmail);
+        goToStep('welcome-home', { useThemedBlob: true });
+      } else {
+        await api.sendPasswordReset(email);
+        setStatusMessage('Password reset instructions have been sent to your email.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Authentication failed. Please verify your details and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleGoogleAuth = () => {
     setErrorMessage(null);
-    if (!supabaseReady) {
-      setErrorMessage(
-        'Google OAuth via Supabase is awaiting Phase 2 credentials. Use "Continue setup locally" to preview the themed dashboard.',
-      );
-      return;
-    }
+    setStatusMessage(
+      'Google OAuth requires an interactive browser redirect flow configured in Supabase Dashboard Auth Providers.',
+    );
   };
 
   const handleDeferredPreview = async () => {
@@ -86,12 +107,15 @@ export default function OnboardingAuthScreen() {
       mode="editorial"
       onBack={goBack}
       primaryLabel={
-        authMode === 'register'
-          ? 'Create account'
-          : authMode === 'login'
-            ? 'Sign in'
-            : 'Send reset link'
+        isSubmitting
+          ? 'Please wait...'
+          : authMode === 'register'
+            ? 'Create account'
+            : authMode === 'login'
+              ? 'Sign in'
+              : 'Send reset link'
       }
+      primaryDisabled={isSubmitting}
       onPrimaryPress={() => void handleEmailSubmit()}
       secondaryLabel="Continue setup locally"
       onSecondaryPress={() => void handleDeferredPreview()}

@@ -68,6 +68,7 @@ export default function ScanTabScreen() {
   };
 
   const processOcr = async (base64Data?: string, fallbackText?: string) => {
+    if (isProcessing) return;
     try {
       setIsProcessing(true);
       const res = await api.scanLabelOcr({
@@ -75,9 +76,9 @@ export default function ScanTabScreen() {
         manual_text: fallbackText || manualText.trim() || undefined,
       });
       setScanResult(res);
-      setManualText(res.raw_text);
+      setManualText(res.raw_text || fallbackText || manualText);
     } catch (err: any) {
-      Alert.alert('OCR Processing Error', err.message || 'Could not process label.');
+      Alert.alert('OCR Processing Error', err.message || 'Could not process label. Your text has been preserved.');
     } finally {
       setIsProcessing(false);
     }

@@ -202,6 +202,7 @@ def compute_deterministic_compatibility(
     preferences: Optional[ProductPreferencesResponse],
     user_routines: Optional[List[Any]] = None,
     user_brands: Optional[List[str]] = None,
+    products_by_id: Optional[Dict[UUID, ProductDetailResponse]] = None,
 ) -> ProductCompatibilityMatchResponse:
     """
     Compute deterministic product-user compatibility score based strictly on:
@@ -377,10 +378,10 @@ def compute_deterministic_compatibility(
             routine_score = 10
             detailed_reasons.append("Currently part of your active routine.")
         else:
-            # Check synergies from COMPATIBILITY_RULES
+            # Check synergies from COMPATIBILITY_RULES using pre-fetched cache when available
             core_repo = get_core_repo()
             for pid in existing_product_ids:
-                ex_prod = core_repo.get_product(pid)
+                ex_prod = products_by_id.get(pid) if products_by_id else core_repo.get_product(pid)
                 if ex_prod:
                     ex_actives = [ing.name.lower() for ing in ex_prod.ingredients if ing.is_key_active]
                     for rule in COMPATIBILITY_RULES:

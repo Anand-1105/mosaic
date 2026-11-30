@@ -36,8 +36,15 @@ export default function ProfileTabScreen() {
   ).map((b) => b.name);
 
   const handleReplayOnboarding = async () => {
+    await api.signOut();
     await resetOnboarding();
     router.replace('/(onboarding)');
+  };
+
+  const handleSignOut = async () => {
+    await api.signOut();
+    await resetOnboarding();
+    router.replace('/(onboarding)/auth');
   };
 
   return (
@@ -123,10 +130,16 @@ export default function ProfileTabScreen() {
         </Pressable>
 
         <Button
+          label="Sign Out"
+          variant="secondary"
+          onPress={() => void handleSignOut()}
+          style={{ marginTop: Spacing.sm }}
+        />
+
+        <Button
           label="Replay Onboarding Flow"
           variant="secondary"
           onPress={() => void handleReplayOnboarding()}
-          style={{ marginTop: Spacing.sm }}
         />
       </ScrollView>
     </ScreenContainer>

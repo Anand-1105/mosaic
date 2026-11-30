@@ -29,7 +29,13 @@ async def context_aware_chat(
 ) -> ContextualChatResponse:
     """Chat with Mosi leveraging user profile, active routines, consistency streaks, and preferences."""
     service = get_context_mosi_service()
-    return await service.generate_contextual_response(user=user, req=payload)
+    try:
+        return await service.generate_contextual_response(user=user, req=payload)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Mosi context assistant is temporarily unavailable. Please try again shortly.",
+        )
 
 
 @router.post("/routine/build", response_model=BuiltRoutinePlan, summary="Generate structured intelligent routine")

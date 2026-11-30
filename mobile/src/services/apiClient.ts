@@ -1,24 +1,23 @@
 import * as SecureStore from 'expo-secure-store';
 
 import type {
-  AnswerOption,
   AssessmentQuestion,
   Brand,
   BuiltRoutinePlan,
   CompatibilityCheckResult,
   ContextualChatResponse,
   ConversationalAssessmentResult,
-  MilestoneBadge,
+  DiscoverSuitedResponse,
   MilestoneCheckResult,
   NotificationPreferences,
   ProductDetail,
+  ProductDetailPersonalizedResponse,
   ProductDiscoveryResult,
   ProductPreferences,
   ProductSummary,
   ProgressPhoto,
   ProgressPhotoList,
   RecommendationsResult,
-  RecommendedProductItem,
   Routine,
   RoutineItem,
   RoutineSummaryStats,
@@ -26,36 +25,110 @@ import type {
   UserProfile,
   WellnessProfile,
 } from '../types/api';
-import type { ChatMessage, ChatResponse, OcrScanResponse } from '../types/chat';
-import type { ThemeId } from '../types/theme';
-import { API_CONFIG } from './apiConfig';
+import type { ChatResponse, OcrScanResponse } from '../types/chat';
+import { API_CONFIG, isSupabaseClientConfigured } from './apiConfig';
+import {
+  clearAllCachedData,
+  enqueueIdempotentRoutineLog,
+  getCachedData,
+  getQueuedRoutineLogs,
+  saveCachedData,
+  setQueuedRoutineLogs,
+} from './offlineCache';
 
 const AUTH_TOKEN_KEY = '@mosaic_smartcare/supabase_auth_token_v1';
+const REFRESH_TOKEN_KEY = '@mosaic_smartcare/supabase_refresh_token_v1';
+
+const DEFAULT_TIMEOUT_MS = 15000;
+const EXTENDED_TIMEOUT_MS = 30000;
+const MAX_GET_RETRIES = 2;
+
+export interface NetworkSyncState {
+  isOffline: boolean;
+  isUsingCachedData: boolean;
+  lastCachedAt: string | null;
+  queuedCount: number;
+  sessionExpired: boolean;
+}
+
+type NetworkListener = (state: NetworkSyncState) => void;
+
+export interface AuthActionResult {
+  userEmail: string | null;
+  accessToken: string | null;
+  requiresEmailConfirmation?: boolean;
+}
 
 export class ApiClient {
   private token: string | null = null;
+  private refreshToken: string | null = null;
+  private inFlightMutations: Set<string> = new Set();
+  private listeners: Set<NetworkListener> = new Set();
+  private networkState: NetworkSyncState = {
+    isOffline: false,
+    isUsingCachedData: false,
+    lastCachedAt: null,
+    queuedCount: 0,
+    sessionExpired: false,
+  };
 
   async init(): Promise<void> {
     try {
-      const stored = await SecureStore.getItemAsync(AUTH_TOKEN_KEY);
-      if (stored) {
-        this.token = stored;
-      }
+      const [storedAccess, storedRefresh, queued] = await Promise.all([
+        SecureStore.getItemAsync(AUTH_TOKEN_KEY),
+        SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
+        getQueuedRoutineLogs(),
+      ]);
+      if (storedAccess) this.token = storedAccess;
+      if (storedRefresh) this.refreshToken = storedRefresh;
+      this.updateNetworkState({ queuedCount: queued.length });
     } catch {
-      // SecureStore unmounted or unsupported
+      // SecureStore unsupported in current runtime (e.g. non-secure web)
     }
   }
 
-  async setToken(token: string | null): Promise<void> {
+  subscribeNetworkState(listener: NetworkListener): () => void {
+    this.listeners.add(listener);
+    listener(this.networkState);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  getNetworkState(): NetworkSyncState {
+    return this.networkState;
+  }
+
+  private updateNetworkState(patch: Partial<NetworkSyncState>): void {
+    this.networkState = { ...this.networkState, ...patch };
+    for (const listener of this.listeners) {
+      listener(this.networkState);
+    }
+  }
+
+  async setToken(token: string | null, refreshToken?: string | null): Promise<void> {
     this.token = token;
+    if (refreshToken !== undefined) {
+      this.refreshToken = refreshToken;
+    }
+    if (token) {
+      this.updateNetworkState({ sessionExpired: false });
+    }
     try {
       if (token) {
         await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
       } else {
         await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
       }
+      if (refreshToken !== undefined) {
+        if (refreshToken) {
+          await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
+        } else {
+          await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
+        }
+      }
     } catch {
-      // SecureStore ignore
+      // SecureStore ignore on unsupported web env
     }
   }
 
@@ -63,108 +136,318 @@ export class ApiClient {
     return this.token;
   }
 
-  private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    const url = `${API_CONFIG.baseUrl}${path}`;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      ...(options.headers as Record<string, string> || {}),
-    };
-
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+  // --- Live Supabase Auth REST Operations ---
+  async signUpWithEmail(email: string, password: string): Promise<AuthActionResult> {
+    if (!isSupabaseClientConfigured()) {
+      throw new Error('Supabase configuration missing.');
     }
+    const res = await this.fetchWithTimeout(`${API_CONFIG.supabaseUrl}/auth/v1/signup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: API_CONFIG.supabaseAnonKey,
+      },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.msg || body?.error_description || body?.message || 'Registration failed.');
+    }
+    const accessToken = body?.access_token ?? body?.session?.access_token ?? null;
+    const refresh = body?.refresh_token ?? body?.session?.refresh_token ?? null;
+    if (accessToken) {
+      await this.setToken(accessToken, refresh);
+      return { userEmail: email.trim(), accessToken, requiresEmailConfirmation: false };
+    }
+    return { userEmail: email.trim(), accessToken: null, requiresEmailConfirmation: true };
+  }
 
-    try {
-      const res = await fetch(url, { ...options, headers });
-      if (!res.ok) {
-        let errMessage = `HTTP ${res.status}: ${res.statusText}`;
-        try {
-          const body = await res.json();
-          if (body?.detail) {
-            errMessage = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
-          }
-        } catch {
-          // ignore json parse error
-        }
-        throw new Error(errMessage);
-      }
-      if (res.status === 204) {
-        return null as unknown as T;
-      }
-      return await res.json();
-    } catch (err: any) {
-      // Provide robust fallback to verified client catalogue if backend server is offline
-      if (err.message && (err.message.includes('Network request failed') || err.message.includes('Failed to fetch'))) {
-        return this.offlineFallback<T>(path, options);
-      }
-      throw err;
+  async signInWithEmail(email: string, password: string): Promise<AuthActionResult> {
+    if (!isSupabaseClientConfigured()) {
+      throw new Error('Supabase configuration missing.');
+    }
+    const res = await this.fetchWithTimeout(`${API_CONFIG.supabaseUrl}/auth/v1/token?grant_type=password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: API_CONFIG.supabaseAnonKey,
+      },
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error_description || body?.msg || 'Invalid email or password.');
+    }
+    await this.setToken(body.access_token ?? null, body.refresh_token ?? null);
+    return { userEmail: body?.user?.email ?? email.trim(), accessToken: body.access_token ?? null };
+  }
+
+  async sendPasswordReset(email: string): Promise<void> {
+    if (!isSupabaseClientConfigured()) {
+      throw new Error('Supabase configuration missing.');
+    }
+    const res = await this.fetchWithTimeout(`${API_CONFIG.supabaseUrl}/auth/v1/recover`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: API_CONFIG.supabaseAnonKey,
+      },
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body?.msg || body?.error_description || 'Could not send reset email.');
     }
   }
 
-  // --- Offline Fallback for Seamless Development Operation ---
-  private offlineFallback<T>(path: string, options: RequestInit): T {
-    if (path === '/brands') {
-      return [
-        {
-          id: 'man_matters',
-          name: 'Man Matters',
-          slug: 'man-matters',
-          audience: "Men's Wellness",
-          tagline: 'Science-backed hair, skin, sleep & daily vitality care.',
-          accent_color: '#EFA16E',
-          requires_guardian_consent: false,
+  async signOut(): Promise<void> {
+    if (this.token && isSupabaseClientConfigured()) {
+      try {
+        await this.fetchWithTimeout(`${API_CONFIG.supabaseUrl}/auth/v1/logout`, {
+          method: 'POST',
+          headers: {
+            apikey: API_CONFIG.supabaseAnonKey,
+            Authorization: `Bearer ${this.token}`,
+          },
+        });
+      } catch {
+        // Proceed with local token cleanup even if offline
+      }
+    }
+    await this.setToken(null, null);
+    await clearAllCachedData();
+    this.updateNetworkState({
+      isUsingCachedData: false,
+      lastCachedAt: null,
+      queuedCount: 0,
+      sessionExpired: false,
+    });
+  }
+
+  private async attemptRefreshSession(): Promise<boolean> {
+    if (!this.refreshToken || !isSupabaseClientConfigured()) {
+      return false;
+    }
+    try {
+      const res = await this.fetchWithTimeout(`${API_CONFIG.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: API_CONFIG.supabaseAnonKey,
         },
-        {
-          id: 'be_bodywise',
-          name: 'Be Bodywise',
-          slug: 'be-bodywise',
-          audience: "Women's Wellness",
-          tagline: 'Thoughtful skin, hair, body & cycle-support routines.',
-          accent_color: '#55765C',
-          requires_guardian_consent: false,
-        },
-        {
-          id: 'little_joys',
-          name: 'Little Joys',
-          slug: 'little-joys',
-          audience: 'Kids & Family',
-          tagline: 'Gentle daily nutrition & care, managed by a parent or guardian.',
-          accent_color: '#EFA16E',
-          requires_guardian_consent: true,
-        },
-      ] as unknown as T;
+        body: JSON.stringify({ refresh_token: this.refreshToken }),
+      });
+      if (!res.ok) return false;
+      const body = await res.json();
+      if (body?.access_token) {
+        await this.setToken(body.access_token, body.refresh_token ?? this.refreshToken);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
-    if (path.startsWith('/discover/suited')) {
-      return {
-        has_assessment: false,
-        is_assessment_complete: false,
-        best_suited: [],
-        other_products: [],
-        user_avoided_ingredients: [],
-        summary_message: 'Explore verified catalogue products.',
-      } as unknown as T;
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    options: RequestInit,
+    timeoutMs: number = DEFAULT_TIMEOUT_MS
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(url, { ...options, signal: controller.signal });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        throw new Error('Request timed out. Please check your connection and retry.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    if (path.startsWith('/products')) {
-      return [] as unknown as T;
+  }
+
+  private isNetworkError(err: any): boolean {
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      msg.includes('network request failed') ||
+      msg.includes('failed to fetch') ||
+      msg.includes('timed out') ||
+      msg.includes('networkerror')
+    );
+  }
+
+  private isCacheableGet(path: string, method: string): boolean {
+    if (method !== 'GET') return false;
+    return (
+      path === '/brands' ||
+      path.startsWith('/products') ||
+      path.startsWith('/discover/suited') ||
+      path === '/routines' ||
+      path === '/routines/summary'
+    );
+  }
+
+  async flushOfflineQueue(): Promise<number> {
+    const queued = await getQueuedRoutineLogs();
+    if (queued.length === 0) return 0;
+
+    const remaining = [];
+    let syncedCount = 0;
+
+    for (const item of queued) {
+      try {
+        await this.request('/routines/logs', {
+          method: 'POST',
+          body: JSON.stringify({
+            routine_id: item.routine_id,
+            logged_date: item.logged_date,
+            status: item.status,
+            skip_reason: item.skip_reason,
+            notes: item.notes,
+          }),
+        });
+        syncedCount += 1;
+      } catch {
+        remaining.push(item);
+      }
     }
-    if (path === '/routines/summary') {
-      return {
-        active_routines_count: 0,
-        completed_today_count: 0,
-        total_due_today_count: 0,
-        current_streak_days: 0,
-      } as unknown as T;
+
+    await setQueuedRoutineLogs(remaining);
+    this.updateNetworkState({ queuedCount: remaining.length });
+    return syncedCount;
+  }
+
+  private async request<T>(
+    path: string,
+    options: RequestInit = {},
+    config?: { cacheKey?: string; mutationLockKey?: string; allowOfflineCache?: boolean; timeoutMs?: number }
+  ): Promise<T> {
+    const method = (options.method || 'GET').toUpperCase();
+    const url = `${API_CONFIG.baseUrl}${path}`;
+    const timeoutMs =
+      config?.timeoutMs ||
+      (path.includes('/ai/') || path.includes('/intelligence/') || path.includes('/scans/')
+        ? EXTENDED_TIMEOUT_MS
+        : DEFAULT_TIMEOUT_MS);
+
+    const lockKey = config?.mutationLockKey;
+    if (lockKey) {
+      if (this.inFlightMutations.has(lockKey)) {
+        throw new Error('Submission already in progress.');
+      }
+      this.inFlightMutations.add(lockKey);
     }
-    if (path === '/routines') {
-      return [] as unknown as T;
+
+    const executeFetch = async (): Promise<Response> => {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...((options.headers as Record<string, string>) || {}),
+      };
+      if (this.token) {
+        headers['Authorization'] = `Bearer ${this.token}`;
+      }
+      return this.fetchWithTimeout(url, { ...options, method, headers }, timeoutMs);
+    };
+
+    try {
+      let attempt = 0;
+      const maxAttempts = method === 'GET' ? 1 + MAX_GET_RETRIES : 1;
+      let lastError: any = null;
+
+      while (attempt < maxAttempts) {
+        try {
+          let res = await executeFetch();
+
+          // Handle 401 session expiry cleanly
+          if (res.status === 401 && this.token) {
+            const refreshed = await this.attemptRefreshSession();
+            if (refreshed) {
+              res = await executeFetch();
+            } else {
+              await this.setToken(null, null);
+              this.updateNetworkState({ sessionExpired: true });
+              throw new Error('Your session has expired. Please sign in again.');
+            }
+          }
+
+          // Retry transient 502/503/504 on GET only
+          if (method === 'GET' && [502, 503, 504].includes(res.status) && attempt < maxAttempts - 1) {
+            attempt += 1;
+            await new Promise((r) => setTimeout(r, 400 * attempt));
+            continue;
+          }
+
+          if (!res.ok) {
+            let errMessage = `Request failed (${res.status})`;
+            try {
+              const body = await res.json();
+              if (body?.detail) {
+                errMessage = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+              }
+            } catch {
+              // ignore json parse error
+            }
+            throw new Error(errMessage);
+          }
+
+          this.updateNetworkState({ isOffline: false, isUsingCachedData: false });
+
+          if (res.status === 204) {
+            return null as unknown as T;
+          }
+
+          const jsonData = (await res.json()) as T;
+
+          // Flush queued offline completions seamlessly after online response succeeds
+          if (this.networkState.queuedCount > 0 && path !== '/routines/logs') {
+            void this.flushOfflineQueue();
+          }
+
+          if (this.isCacheableGet(path, method) || config?.cacheKey) {
+            void saveCachedData(config?.cacheKey || path, jsonData);
+          }
+
+          return jsonData;
+        } catch (err: any) {
+          lastError = err;
+          if (method === 'GET' && this.isNetworkError(err) && attempt < maxAttempts - 1) {
+            attempt += 1;
+            await new Promise((r) => setTimeout(r, 450 * attempt));
+            continue;
+          }
+          break;
+        }
+      }
+
+      // If network failure on cacheable GET, explicitly return cached entry (marked stale, NEVER disguised as fresh)
+      if (this.isNetworkError(lastError)) {
+        this.updateNetworkState({ isOffline: true });
+        if (this.isCacheableGet(path, method) || (method === 'GET' && config?.cacheKey)) {
+          const cached = await getCachedData<T>(config?.cacheKey || path);
+          if (cached) {
+            this.updateNetworkState({
+              isUsingCachedData: true,
+              lastCachedAt: cached.cachedAt,
+            });
+            return cached.data;
+          }
+        }
+      }
+
+      throw lastError;
+    } finally {
+      if (lockKey) {
+        this.inFlightMutations.delete(lockKey);
+      }
     }
-    return {} as unknown as T;
   }
 
   // --- API Methods ---
   async getProfile(): Promise<UserProfile> {
-    return this.request<UserProfile>('/profiles/me');
+    return this.request<UserProfile>('/profiles/me', {}, { cacheKey: 'profile_me' });
   }
 
   async updateProfile(patch: Partial<UserProfile>): Promise<UserProfile> {
@@ -205,9 +488,11 @@ export class ApiClient {
   }
 
   async toggleSaveProduct(id: string): Promise<{ product_id: string; is_saved: boolean }> {
-    return this.request<{ product_id: string; is_saved: boolean }>(`/products/${id}/save`, {
-      method: 'POST',
-    });
+    return this.request<{ product_id: string; is_saved: boolean }>(
+      `/products/${id}/save`,
+      { method: 'POST' },
+      { mutationLockKey: `save:${id}` }
+    );
   }
 
   async getRoutines(): Promise<Routine[]> {
@@ -227,35 +512,66 @@ export class ApiClient {
     is_active?: boolean;
     items?: Partial<RoutineItem>[];
   }): Promise<Routine> {
-    return this.request<Routine>('/routines', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.request<Routine>(
+      '/routines',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: `create_routine:${payload.title}` }
+    );
   }
 
   async updateRoutine(id: string, payload: Partial<Routine>): Promise<Routine> {
-    return this.request<Routine>(`/routines/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+    return this.request<Routine>(
+      `/routines/${id}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: `update_routine:${id}` }
+    );
   }
 
   async deleteRoutine(id: string): Promise<void> {
-    return this.request<void>(`/routines/${id}`, {
-      method: 'DELETE',
-    });
+    return this.request<void>(
+      `/routines/${id}`,
+      { method: 'DELETE' },
+      { mutationLockKey: `delete_routine:${id}` }
+    );
   }
 
   async logRoutine(payload: {
     routine_id: string;
     status: 'completed' | 'skipped';
+    logged_date?: string;
     skip_reason?: string;
     notes?: string;
-  }): Promise<any> {
-    return this.request('/routines/logs', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  }): Promise<{ queuedOffline?: boolean; [key: string]: any }> {
+    const todayIso = payload.logged_date || new Date().toISOString().slice(0, 10);
+    try {
+      return await this.request(
+        '/routines/logs',
+        {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, logged_date: todayIso }),
+        },
+        { mutationLockKey: `log:${payload.routine_id}:${todayIso}` }
+      );
+    } catch (err: any) {
+      if (this.isNetworkError(err)) {
+        const queue = await enqueueIdempotentRoutineLog({
+          routine_id: payload.routine_id,
+          logged_date: todayIso,
+          status: payload.status,
+          skip_reason: payload.skip_reason,
+          notes: payload.notes,
+        });
+        this.updateNetworkState({ isOffline: true, queuedCount: queue.length });
+        return { queuedOffline: true, routine_id: payload.routine_id, status: payload.status, logged_date: todayIso };
+      }
+      throw err;
+    }
   }
 
   async getRoutineSummary(): Promise<RoutineSummaryStats> {
@@ -271,50 +587,73 @@ export class ApiClient {
   }
 
   async scanLabelOcr(payload: { image_base64?: string; manual_text?: string }): Promise<OcrScanResponse> {
-    return this.request<OcrScanResponse>('/scans/ocr', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.request<OcrScanResponse>(
+      '/scans/ocr',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: 'ocr_scan' }
+    );
   }
 
   // --- Phase 4: Gallery, Streaks & Notifications ---
   async getProgressPhotos(category?: string): Promise<ProgressPhotoList> {
     const query = category ? `?category=${category}` : '';
-    return this.request<ProgressPhotoList>(`/gallery${query}`);
+    return this.request<ProgressPhotoList>(
+      `/gallery${query}`,
+      {},
+      { cacheKey: `gallery_${category || 'all'}` }
+    );
   }
 
   async uploadProgressPhoto(formData: FormData): Promise<ProgressPhoto> {
-    const url = `${API_CONFIG.baseUrl}/gallery/upload`;
-    const headers: Record<string, string> = {};
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
+    if (this.inFlightMutations.has('upload_photo')) {
+      throw new Error('A photo upload is already in progress.');
     }
-    const res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: formData,
-    });
-    if (!res.ok) {
-      let errMessage = `HTTP ${res.status}: ${res.statusText}`;
-      try {
-        const body = await res.json();
-        if (body?.detail) {
-          errMessage = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
-        }
-      } catch {}
-      throw new Error(errMessage);
+    this.inFlightMutations.add('upload_photo');
+
+    try {
+      const url = `${API_CONFIG.baseUrl}/gallery/upload`;
+      const headers: Record<string, string> = {};
+      if (this.token) {
+        headers['Authorization'] = `Bearer ${this.token}`;
+      }
+      const res = await this.fetchWithTimeout(
+        url,
+        {
+          method: 'POST',
+          headers,
+          body: formData,
+        },
+        EXTENDED_TIMEOUT_MS
+      );
+      if (!res.ok) {
+        let errMessage = `Upload failed (${res.status})`;
+        try {
+          const body = await res.json();
+          if (body?.detail) {
+            errMessage = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail);
+          }
+        } catch {}
+        throw new Error(errMessage);
+      }
+      return await res.json();
+    } finally {
+      this.inFlightMutations.delete('upload_photo');
     }
-    return await res.json();
   }
 
   async deleteProgressPhoto(photoId: string): Promise<void> {
-    return this.request<void>(`/gallery/${photoId}`, {
-      method: 'DELETE',
-    });
+    return this.request<void>(
+      `/gallery/${photoId}`,
+      { method: 'DELETE' },
+      { mutationLockKey: `del_photo:${photoId}` }
+    );
   }
 
   async getStreakSummary(): Promise<StreakSummary> {
-    return this.request<StreakSummary>('/streaks/summary');
+    return this.request<StreakSummary>('/streaks/summary', {}, { cacheKey: 'streak_summary' });
   }
 
   async checkMilestones(): Promise<MilestoneCheckResult> {
@@ -397,24 +736,32 @@ export class ApiClient {
   }
 
   async submitRecommendationFeedback(productId: string, feedback: string): Promise<void> {
-    return this.request<void>(`/personalisation/recommendations/${productId}/feedback`, {
-      method: 'POST',
-      body: JSON.stringify({ feedback }),
-    });
+    return this.request<void>(
+      `/personalisation/recommendations/${productId}/feedback`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ feedback }),
+      },
+      { mutationLockKey: `feedback:${productId}` }
+    );
   }
 
   // --- Phase 6: Context-Aware Intelligence, Routine Builder, Compatibility ---
   async sendContextualChat(messages: { role: string; content: string }[], brandFocus?: string[]): Promise<ContextualChatResponse> {
-    return this.request<ContextualChatResponse>('/intelligence/chat', {
-      method: 'POST',
-      body: JSON.stringify({
-        messages,
-        brand_focus: brandFocus,
-        include_routines_context: true,
-        include_progress_context: true,
-        include_profile_context: true,
-      }),
-    });
+    return this.request<ContextualChatResponse>(
+      '/intelligence/chat',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          messages,
+          brand_focus: brandFocus,
+          include_routines_context: true,
+          include_progress_context: true,
+          include_profile_context: true,
+        }),
+      },
+      { mutationLockKey: 'contextual_chat' }
+    );
   }
 
   async buildRoutinePlan(payload: {
@@ -431,10 +778,14 @@ export class ApiClient {
   }
 
   async saveBuiltRoutine(plan: BuiltRoutinePlan): Promise<Routine> {
-    return this.request<Routine>('/intelligence/routine/save', {
-      method: 'POST',
-      body: JSON.stringify(plan),
-    });
+    return this.request<Routine>(
+      '/intelligence/routine/save',
+      {
+        method: 'POST',
+        body: JSON.stringify(plan),
+      },
+      { mutationLockKey: `save_built:${plan.title}` }
+    );
   }
 
   async checkProductCompatibility(productIds: string[]): Promise<CompatibilityCheckResult> {
@@ -457,18 +808,22 @@ export class ApiClient {
     category?: string;
     search?: string;
     saved_only?: boolean;
-  }): Promise<import('../types/api').DiscoverSuitedResponse> {
+  }): Promise<DiscoverSuitedResponse> {
     const q = new URLSearchParams();
     if (params?.brand_id) q.set('brand_id', params.brand_id);
     if (params?.category) q.set('category', params.category);
     if (params?.search) q.set('search', params.search);
     if (params?.saved_only) q.set('saved_only', 'true');
     const queryStr = q.toString() ? `?${q.toString()}` : '';
-    return this.request<import('../types/api').DiscoverSuitedResponse>(`/discover/suited${queryStr}`);
+    return this.request<DiscoverSuitedResponse>(`/discover/suited${queryStr}`);
   }
 
-  async getProductPersonalizedMatch(productId: string): Promise<import('../types/api').ProductDetailPersonalizedResponse> {
-    return this.request<import('../types/api').ProductDetailPersonalizedResponse>(`/products/${productId}/match`);
+  async getProductPersonalizedMatch(productId: string): Promise<ProductDetailPersonalizedResponse> {
+    return this.request<ProductDetailPersonalizedResponse>(
+      `/products/${productId}/match`,
+      {},
+      { cacheKey: `match_${productId}` }
+    );
   }
 }
 

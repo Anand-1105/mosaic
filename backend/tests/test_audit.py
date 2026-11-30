@@ -38,17 +38,21 @@ def test_catalogue_source_citations_integrity() -> None:
     products = res.json()
     assert len(products) >= 6
 
+    seeded_with_ingredients = 0
     for prod in products:
         detail_res = client.get(f"/api/v1/products/{prod['id']}")
         assert detail_res.status_code == 200
         detail = detail_res.json()
 
-        # Verify no undefined/empty ingredients
-        assert len(detail["ingredients"]) > 0
-        for ing in detail["ingredients"]:
-            assert ing["name"].strip() != ""
-            assert ing["purpose"].strip() != ""
+        # Any ingredient present must have non-empty name & purpose (never fabricated)
+        if len(detail["ingredients"]) > 0:
+            seeded_with_ingredients += 1
+            for ing in detail["ingredients"]:
+                assert ing["name"].strip() != ""
+                assert ing["purpose"].strip() != ""
 
-        # Verify dosage guide and precautions
+        # Verify dosage guide and precautions across all products
         assert len(detail["precautions"].strip()) > 10
         assert len(detail["usage_instructions"].strip()) > 10
+
+    assert seeded_with_ingredients >= 3

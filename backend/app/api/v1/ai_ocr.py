@@ -1,9 +1,9 @@
 """FastAPI endpoints for Mosi AI Wellness Assistant and Label OCR Scanning."""
 
 import base64
-from typing import Optional
+import logging
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 
 from app.middleware.auth import get_current_user
 from app.repositories.core import CoreDataRepository, get_repository
@@ -17,7 +17,12 @@ from app.schemas.phase3 import (
 from app.services.ai import GroqRAGService
 from app.services.ocr import OcrService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(tags=["ai_and_ocr"])
+
+ALLOWED_OCR_MIMES = {"image/jpeg", "image/png", "image/webp"}
+MAX_OCR_IMAGE_BYTES = 10 * 1024 * 1024  # 10 MB
 
 
 @router.post("/ai/chat", response_model=ChatResponse, summary="Chat with Mosi AI Wellness Assistant")
@@ -49,9 +54,10 @@ async def chat_with_mosi(
             referenced_products=referenced,
         )
     except Exception as exc:
+        logger.error("Mosi AI chat error: %s", type(exc).__name__)
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Mosi assistant error: {str(exc)}",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Mosi assistant is temporarily unavailable. Please try again shortly.",
         )
 
 
@@ -66,13 +72,19 @@ async def process_label_ocr(
     text = ""
     if payload.image_base64:
         try:
-            # Strip data URI prefix if present
             raw_b64 = payload.image_base64
             if "," in raw_b64:
-                raw_b64 = raw_b64.split(",")[1]
+                raw_b64 = raw_b64.split(",", 1)[1]
+            if len(raw_b64) > MAX_OCR_IMAGE_BYTES * 2:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail="Encoded label image exceeds maximum size.",
+                )
             img_bytes = base64.b64decode(raw_b64)
             text = ocr_service.extract_text(img_bytes)
-        except Exception as exc:
+        except HTTPException:
+            raise
+        except Exception:
             text = ""
     elif payload.manual_text:
         text = payload.manual_text
@@ -87,8 +99,18 @@ async def upload_label_image(
     user: UserContext = Depends(get_current_user),
     repo: CoreDataRepository = Depends(get_repository),
 ) -> OcrScanResponse:
-    ocr_service = OcrService(repo)
+    if file.content_type and file.content_type not in ALLOWED_OCR_MIMES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unsupported label image format. Must be JPEG, PNG, or WebP.",
+        )
     contents = await file.read()
+    if len(contents) > MAX_OCR_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Label image exceeds 10MB limit.",
+        )
+    ocr_service = OcrService(repo)
     text = ocr_service.extract_text(contents)
     result = ocr_service.parse_label_and_match_catalogue(text)
     return OcrScanResponse(**result)

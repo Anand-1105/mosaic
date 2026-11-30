@@ -33,7 +33,8 @@ class Phase5Repository:
                 if res.data:
                     return WellnessProfileResponse(**res.data[0])
             except Exception:
-                pass
+                if self.settings.is_production:
+                    raise
 
         prof = self.wellness_profiles.get(user.user_id)
         if not prof:
@@ -70,18 +71,25 @@ class Phase5Repository:
         client = get_supabase_client()
         if client:
             try:
+                from app.repositories.core import get_repository as get_core_repo
+                get_core_repo().get_or_create_profile(user)
+                existing = client.table("wellness_assessments").select("id").eq("user_id", str(user.user_id)).execute()
                 db_data = dict(current)
-                db_data["id"] = str(current["id"])
                 db_data["user_id"] = str(user.user_id)
                 db_data["updated_at"] = now.isoformat()
-                db_data["created_at"] = db_data["created_at"].isoformat() if isinstance(db_data["created_at"], datetime) else db_data["created_at"]
-                res = client.table("wellness_assessments").upsert(
-                    db_data, on_conflict="user_id"
-                ).execute()
+                if existing.data:
+                    db_data.pop("id", None)
+                    db_data.pop("created_at", None)
+                    res = client.table("wellness_assessments").update(db_data).eq("user_id", str(user.user_id)).execute()
+                else:
+                    db_data["id"] = str(current["id"])
+                    db_data["created_at"] = db_data["created_at"].isoformat() if isinstance(db_data["created_at"], datetime) else db_data["created_at"]
+                    res = client.table("wellness_assessments").insert(db_data).execute()
                 if res.data:
                     return WellnessProfileResponse(**res.data[0])
             except Exception:
-                pass
+                if self.settings.is_production:
+                    raise
 
         self.wellness_profiles[user.user_id] = current
         return WellnessProfileResponse(**current)
@@ -176,13 +184,31 @@ class Phase5Repository:
         return ProductPreferencesResponse(**current)
 
     def record_feedback(self, user: UserContext, product_id: UUID, feedback: str) -> None:
+        now = datetime.now(timezone.utc)
         rec = {
             "id": uuid4(),
             "user_id": user.user_id,
             "product_id": product_id,
             "feedback": feedback,
-            "updated_at": datetime.now(timezone.utc),
+            "updated_at": now,
         }
+        client = get_supabase_client()
+        if client:
+            try:
+                from app.repositories.core import get_repository as get_core_repo
+                get_core_repo().get_or_create_profile(user)
+                client.table("recommendation_history").insert({
+                    "id": str(rec["id"]),
+                    "user_id": str(user.user_id),
+                    "product_id": str(product_id),
+                    "matched_concerns": [],
+                    "why_recommended": "User direct feedback on product detail screen",
+                    "suitability_score": 1.0,
+                    "user_feedback": feedback,
+                }).execute()
+            except Exception:
+                if self.settings.is_production:
+                    raise
         if user.user_id not in self.recommendation_history:
             self.recommendation_history[user.user_id] = []
         self.recommendation_history[user.user_id].append(rec)

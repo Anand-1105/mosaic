@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
@@ -64,9 +65,13 @@ export default function NotificationSettingsScreen() {
       }
       setPushStatus('Allowed');
 
-      // Attempt to retrieve token (gracefully handles web/simulator)
+      // Attempt to retrieve Expo push token with EAS projectId when configured
       try {
-        const tokenData = await Notifications.getExpoPushTokenAsync();
+        const projectId =
+          Constants?.expoConfig?.extra?.eas?.projectId ?? Constants?.easConfig?.projectId;
+        const tokenData = projectId
+          ? await Notifications.getExpoPushTokenAsync({ projectId })
+          : await Notifications.getExpoPushTokenAsync();
         if (tokenData?.data) {
           await api.registerPushDevice({
             expo_push_token: tokenData.data,
@@ -76,10 +81,26 @@ export default function NotificationSettingsScreen() {
           Alert.alert('Reminders Enabled', 'Device successfully registered for smart reminders.');
         }
       } catch {
-        // Dev client or simulator without projectId
+        // Schedule privacy-safe local daily reminder fallback in standalone/dev client
+        if (Platform.OS !== 'web' && preferences?.morning_reminder_time) {
+          const [hourStr, minStr] = preferences.morning_reminder_time.split(':');
+          await Notifications.cancelAllScheduledNotificationsAsync().catch(() => {});
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title: 'Mosaic SmartCare',
+              body: 'Time for your wellness routine.',
+              sound: 'default',
+            },
+            trigger: {
+              type: Notifications.SchedulableTriggerInputTypes.DAILY,
+              hour: Math.min(23, Math.max(0, Number(hourStr) || 8)),
+              minute: Math.min(59, Math.max(0, Number(minStr) || 0)),
+            },
+          }).catch(() => {});
+        }
         Alert.alert(
-          'Notifications Enabled',
-          'Smart reminders preference saved. Push tokens will be active on standalone build.'
+          'Local Reminders Enabled',
+          'Smart reminder preferences saved. Remote push tokens activate once EAS projectId is configured.'
         );
       }
     } catch (err: any) {

@@ -31,22 +31,33 @@ export default function DiscoverTabScreen() {
   const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isCachedView, setIsCachedView] = useState(false);
+
+  // Load brands once on mount (prevents redundant API calls on search keystrokes)
+  useEffect(() => {
+    let active = true;
+    void api.getBrands().then((data) => {
+      if (active) setBrands(data);
+    }).catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const fetchCatalogue = useCallback(async () => {
     try {
-      const [brandData, suitedRes] = await Promise.all([
-        api.getBrands(),
-        api.getDiscoverSuited({
-          brand_id: selectedBrand || undefined,
-          category: selectedCategory !== 'All' ? selectedCategory : undefined,
-          search: searchQuery.trim() || undefined,
-          saved_only: showSavedOnly,
-        }),
-      ]);
-      setBrands(brandData);
+      setErrorMessage(null);
+      const suitedRes = await api.getDiscoverSuited({
+        brand_id: selectedBrand || undefined,
+        category: selectedCategory !== 'All' ? selectedCategory : undefined,
+        search: searchQuery.trim() || undefined,
+        saved_only: showSavedOnly,
+      });
       setSuitedData(suitedRes);
-    } catch {
-      // offline fallback handles it
+      setIsCachedView(api.getNetworkState().isUsingCachedData);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to load product catalogue.');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -225,12 +236,29 @@ export default function DiscoverTabScreen() {
       </View>
 
       {/* Main Content Area */}
+      {isCachedView ? (
+        <View style={{ backgroundColor: theme.colors.surfaceMuted, paddingHorizontal: Spacing.lg, paddingVertical: 6 }}>
+          <AppText variant="micro" tone="secondary">
+            Offline mode · Showing previously cached catalogue data.
+          </AppText>
+        </View>
+      ) : null}
+
       {loading ? (
         <View style={styles.loadingState}>
           <ActivityIndicator color={theme.colors.accent} size="large" />
           <AppText variant="caption" tone="secondary">
             Matching verified catalogue with your profile...
           </AppText>
+        </View>
+      ) : errorMessage && bestSuited.length === 0 && otherProducts.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Mosi state="confused" size="md" variant="themed" />
+          <AppText variant="title">Could not load catalogue</AppText>
+          <AppText variant="caption" tone="secondary" style={{ textAlign: 'center' }}>
+            {errorMessage}
+          </AppText>
+          <Button label="Retry" variant="secondary" onPress={onRefresh} />
         </View>
       ) : bestSuited.length === 0 && otherProducts.length === 0 ? (
         <View style={styles.emptyState}>
@@ -279,7 +307,7 @@ export default function DiscoverTabScreen() {
               <Button
                 label="Start Mosi Assessment"
                 variant="primary"
-                onPress={() => router.push('/(onboarding)/categories' as never)}
+                onPress={() => router.push('/(onboarding)/personalisation' as never)}
               />
             </Card>
           ) : bestSuited.length === 0 ? (

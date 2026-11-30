@@ -1,7 +1,10 @@
 """FastAPI application entrypoint for Mosaic SmartCare."""
 
+import logging
+
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.v1.ai_ocr import router as ai_ocr_router
 from app.api.v1.catalogue import router as catalogue_router
@@ -16,6 +19,13 @@ from app.api.v1.streaks import router as streaks_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.integrations.supabase import is_live_supabase_connected
+from app.middleware.security import (
+    PayloadSizeLimitMiddleware,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def create_app() -> FastAPI:
@@ -27,18 +37,22 @@ def create_app() -> FastAPI:
         title=settings.APP_NAME,
         version=settings.APP_VERSION,
         description="Unified digital wellness companion backend for Man Matters, Be Bodywise, and Little Joys.",
-        docs_url="/docs",
-        redoc_url="/redoc",
-        openapi_url="/openapi.json",
+        docs_url=None if settings.is_production else "/docs",
+        redoc_url=None if settings.is_production else "/redoc",
+        openapi_url=None if settings.is_production else "/openapi.json",
     )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins_list,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-Id"],
     )
+
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(RateLimitMiddleware)
+    app.add_middleware(PayloadSizeLimitMiddleware)
 
     @app.middleware("http")
     async def add_persistence_header(request: Request, call_next):
@@ -47,6 +61,14 @@ def create_app() -> FastAPI:
         response.headers["X-Mosaic-Storage-Mode"] = "supabase_postgres" if is_live else "local_fallback"
         response.headers["X-Mosaic-Live-DB"] = "true" if is_live else "false"
         return response
+
+    @app.exception_handler(Exception)
+    async def sanitized_global_exception_handler(request: Request, exc: Exception):
+        logger.error("Unhandled error on %s %s: %s", request.method, request.url.path, type(exc).__name__)
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "An unexpected server error occurred. Please try again."},
+        )
 
     app.include_router(health_router, prefix=settings.API_V1_PREFIX)
     app.include_router(health_router)

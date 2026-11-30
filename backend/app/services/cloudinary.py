@@ -1,6 +1,6 @@
 """Cloudinary private storage integration service.
 
-Handles backend-mediated photo uploads, secure signed delivery, and asset deletion.
+Handles backend-mediated photo uploads, time-limited signed URL generation, and asset deletion.
 API secrets are strictly retained on the backend and never passed to the mobile client.
 """
 
@@ -13,13 +13,40 @@ from app.core.config import get_settings
 
 
 def is_cloudinary_configured() -> bool:
-    """Check if Cloudinary API credentials are fully populated."""
+    """Check if real Cloudinary cloud name and API credentials are populated."""
     settings = get_settings()
     return bool(
         settings.CLOUDINARY_CLOUD_NAME
         and settings.CLOUDINARY_API_KEY
         and settings.CLOUDINARY_API_SECRET
+        and settings.CLOUDINARY_API_KEY != settings.SUPABASE_JWT_SECRET
     )
+
+
+def generate_signed_progress_url(public_id: str, expires_in_seconds: int = 900) -> Optional[str]:
+    """Generate a short-lived signed delivery URL for a private authenticated progress photo."""
+    if not is_cloudinary_configured() or not public_id:
+        return None
+
+    import cloudinary
+    import cloudinary.utils
+
+    settings = get_settings()
+    cloudinary.config(
+        cloud_name=settings.CLOUDINARY_CLOUD_NAME,
+        api_key=settings.CLOUDINARY_API_KEY,
+        api_secret=settings.CLOUDINARY_API_SECRET,
+        secure=True,
+    )
+
+    url, _ = cloudinary.utils.cloudinary_url(
+        public_id,
+        type="authenticated",
+        sign_url=True,
+        secure=True,
+        expires_at=int(time.time()) + expires_in_seconds,
+    )
+    return url
 
 
 def upload_progress_photo(
@@ -29,8 +56,8 @@ def upload_progress_photo(
 ) -> Dict[str, str]:
     """
     Upload progress image to Cloudinary under private authenticated folder.
-    Falls back to a secure pseudo-storage reference if Cloudinary cloud name is not set,
-    guaranteeing development workflows succeed while keeping client code credential-free.
+    Falls back to a deterministic pseudo-storage reference ONLY in non-production
+    when real Cloudinary cloud credentials are not yet assigned.
     """
     settings = get_settings()
     unique_id = str(uuid.uuid4())
@@ -54,10 +81,15 @@ def upload_progress_photo(
             overwrite=True,
             resource_type="image",
         )
+        resolved_public_id = upload_result.get("public_id", public_id)
+        signed_url = generate_signed_progress_url(resolved_public_id) or upload_result.get("secure_url")
         return {
-            "public_id": upload_result.get("public_id", public_id),
-            "secure_url": upload_result.get("secure_url") or upload_result.get("url"),
+            "public_id": resolved_public_id,
+            "secure_url": signed_url or "",
         }
+
+    if settings.is_production:
+        raise RuntimeError("Cloudinary private storage is not configured for production.")
 
     # Development simulation fallback when cloud name not yet assigned
     sha_hash = hashlib.sha256(file_bytes[:100] if file_bytes else b"dummy").hexdigest()[:12]
@@ -76,8 +108,8 @@ def delete_progress_photo(public_id: str) -> bool:
     try:
         import cloudinary
         import cloudinary.uploader
-        settings = get_settings()
 
+        settings = get_settings()
         cloudinary.config(
             cloud_name=settings.CLOUDINARY_CLOUD_NAME,
             api_key=settings.CLOUDINARY_API_KEY,

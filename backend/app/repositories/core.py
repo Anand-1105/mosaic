@@ -1,11 +1,15 @@
 """Data store repository implementing Supabase database operations with zero-mock verified fallback."""
 
 from datetime import date, datetime, time, timezone
+import logging
+import time as pytime
 from typing import Dict, List, Optional
 from uuid import UUID, uuid4
 
 from app.core.config import get_settings
 from app.integrations.supabase import get_supabase_client, is_live_supabase_connected
+
+logger = logging.getLogger(__name__)
 from app.schemas.phase2 import (
     BrandResponse,
     ProductDetailResponse,
@@ -205,7 +209,7 @@ class CoreDataRepository:
             },
         }
 
-        # User-owned state storage (mapped by user_id)
+        # User-owned state storage (development/test fallback only)
         self.profiles: Dict[UUID, dict] = {}
         self.user_brands: Dict[UUID, List[str]] = {}
         self.user_saved_products: Dict[UUID, List[UUID]] = {}
@@ -213,13 +217,154 @@ class CoreDataRepository:
         self.routine_items: Dict[UUID, List[dict]] = {}
         self.routine_logs: Dict[UUID, List[dict]] = {}
 
+        # Short-lived TTL cache for public read-only catalogue from Supabase
+        self._catalogue_cache_ts: float = 0.0
+        self._catalogue_cache_ttl: float = 120.0
+        self._remote_brands_loaded: bool = False
+
     def get_persistence_mode(self) -> str:
         """Explicitly return current active storage engine: 'supabase_postgres' or 'local_memory_fallback'."""
         return "supabase_postgres" if is_live_supabase_connected() else "local_memory_fallback"
 
+    def _allow_fallback_on_error(self, exc: Exception) -> bool:
+        """In production, NEVER fall back silently to RAM. In dev/test, allow fallback on synthetic FK errors."""
+        if self.settings.is_production:
+            return False
+        return True
+
+    def _refresh_catalogue_from_supabase(self) -> None:
+        """Fetch verified catalogue tables from live Supabase Postgres with TTL caching."""
+        now = pytime.monotonic()
+        if self._remote_brands_loaded and (now - self._catalogue_cache_ts) < self._catalogue_cache_ttl:
+            return
+
+        client = get_supabase_client()
+        if not client:
+            return
+
+        try:
+            brands_res = client.table("brands").select("*").execute()
+            if brands_res.data:
+                self.brands = {b["id"]: b for b in brands_res.data}
+
+            prods_res = client.table("products").select("*").eq("is_active", True).execute()
+            ings_res = client.table("product_ingredients").select("*").order("display_order").execute()
+            srcs_res = client.table("product_information_sources").select("*").execute()
+
+            if prods_res.data:
+                ings_by_prod: Dict[str, List[dict]] = {}
+                for row in (ings_res.data or []):
+                    pid = str(row["product_id"])
+                    ings_by_prod.setdefault(pid, []).append({
+                        "id": UUID(row["id"]),
+                        "name": row["name"],
+                        "inci_name": row.get("inci_name"),
+                        "purpose": row["purpose"],
+                        "description": row.get("description"),
+                        "is_key_active": bool(row.get("is_key_active", False)),
+                        "display_order": int(row.get("display_order", 0)),
+                    })
+
+                srcs_by_prod: Dict[str, List[dict]] = {}
+                for row in (srcs_res.data or []):
+                    pid = str(row["product_id"])
+                    srcs_by_prod.setdefault(pid, []).append({
+                        "id": UUID(row["id"]),
+                        "title": row["title"],
+                        "source_type": row["source_type"],
+                        "citation_reference": row["citation_reference"],
+                        "external_url": row.get("external_url"),
+                        "summary": row.get("summary"),
+                    })
+
+                new_products: Dict[UUID, dict] = {}
+                for p in prods_res.data:
+                    pid_uuid = UUID(p["id"])
+                    pid_str = str(pid_uuid)
+                    new_products[pid_uuid] = {
+                        "id": pid_uuid,
+                        "brand_id": p["brand_id"],
+                        "title": p["title"],
+                        "slug": p["slug"],
+                        "category": p["category"],
+                        "subtitle": p.get("subtitle"),
+                        "description": p["description"],
+                        "usage_instructions": p["usage_instructions"],
+                        "precautions": p["precautions"],
+                        "dosage_guide": p.get("dosage_guide"),
+                        "frequency_recommendation": p["frequency_recommendation"],
+                        "reorder_url": p.get("reorder_url"),
+                        "ingredients": ings_by_prod.get(pid_str, []),
+                        "sources": srcs_by_prod.get(pid_str, []),
+                    }
+                self.products = new_products
+                self._remote_brands_loaded = True
+                self._catalogue_cache_ts = now
+        except Exception as exc:
+            logger.warning("Supabase catalogue fetch failed (%s); preserving last verified cache.", type(exc).__name__)
+            if self.settings.is_production and not self._remote_brands_loaded:
+                raise
+
     # --- Profile Operations ---
     def get_or_create_profile(self, user: UserContext, defaults: Optional[ProfileCreate] = None) -> ProfileResponse:
+        client = get_supabase_client()
         now = datetime.now(timezone.utc)
+
+        if client:
+            try:
+                res = client.table("profiles").select("*").eq("id", str(user.user_id)).execute()
+                brands_res = client.table("user_brands").select("brand_id").eq("user_id", str(user.user_id)).execute()
+                selected_brands = [r["brand_id"] for r in (brands_res.data or [])]
+
+                if res.data:
+                    row = res.data[0]
+                    return ProfileResponse(
+                        id=UUID(row["id"]),
+                        email=row.get("email"),
+                        display_name=row.get("display_name"),
+                        theme_preference=row.get("theme_preference", "warmth"),
+                        wellness_concerns=row.get("wellness_concerns") or [],
+                        is_parent_guardian=bool(row.get("is_parent_guardian", False)),
+                        child_age_group=row.get("child_age_group"),
+                        guardian_consent_confirmed=bool(row.get("guardian_consent_confirmed", False)),
+                        avatar_url=row.get("avatar_url"),
+                        created_at=row["created_at"],
+                        updated_at=row["updated_at"],
+                        selected_brands=selected_brands,
+                    )
+
+                insert_payload = {
+                    "id": str(user.user_id),
+                    "email": user.email,
+                    "display_name": defaults.display_name if defaults else None,
+                    "theme_preference": defaults.theme_preference if defaults else "warmth",
+                    "wellness_concerns": defaults.wellness_concerns if defaults else [],
+                    "is_parent_guardian": defaults.is_parent_guardian if defaults else False,
+                    "child_age_group": defaults.child_age_group if defaults else None,
+                    "guardian_consent_confirmed": defaults.guardian_consent_confirmed if defaults else False,
+                    "avatar_url": defaults.avatar_url if defaults else None,
+                }
+                created = client.table("profiles").insert(insert_payload).execute()
+                if created.data:
+                    row = created.data[0]
+                    return ProfileResponse(
+                        id=UUID(row["id"]),
+                        email=row.get("email"),
+                        display_name=row.get("display_name"),
+                        theme_preference=row.get("theme_preference", "warmth"),
+                        wellness_concerns=row.get("wellness_concerns") or [],
+                        is_parent_guardian=bool(row.get("is_parent_guardian", False)),
+                        child_age_group=row.get("child_age_group"),
+                        guardian_consent_confirmed=bool(row.get("guardian_consent_confirmed", False)),
+                        avatar_url=row.get("avatar_url"),
+                        created_at=row["created_at"],
+                        updated_at=row["updated_at"],
+                        selected_brands=selected_brands,
+                    )
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         if user.user_id not in self.profiles:
             self.profiles[user.user_id] = {
                 "id": user.user_id,
@@ -245,37 +390,100 @@ class CoreDataRepository:
         )
 
     def update_profile(self, user: UserContext, update: ProfileUpdate) -> ProfileResponse:
-        self.get_or_create_profile(user)
-        rec = self.profiles[user.user_id]
+        current = self.get_or_create_profile(user)
+        patch_data: Dict[str, object] = {}
         if update.display_name is not None:
-            rec["display_name"] = update.display_name
+            patch_data["display_name"] = update.display_name
         if update.theme_preference is not None:
-            rec["theme_preference"] = update.theme_preference
+            patch_data["theme_preference"] = update.theme_preference
         if update.wellness_concerns is not None:
-            rec["wellness_concerns"] = update.wellness_concerns
+            patch_data["wellness_concerns"] = update.wellness_concerns
         if update.is_parent_guardian is not None:
-            rec["is_parent_guardian"] = update.is_parent_guardian
+            patch_data["is_parent_guardian"] = update.is_parent_guardian
         if update.child_age_group is not None:
-            rec["child_age_group"] = update.child_age_group
+            patch_data["child_age_group"] = update.child_age_group
         if update.guardian_consent_confirmed is not None:
-            rec["guardian_consent_confirmed"] = update.guardian_consent_confirmed
+            patch_data["guardian_consent_confirmed"] = update.guardian_consent_confirmed
         if update.avatar_url is not None:
-            rec["avatar_url"] = update.avatar_url
+            patch_data["avatar_url"] = update.avatar_url
 
+        client = get_supabase_client()
+        if client and patch_data:
+            try:
+                res = client.table("profiles").update(patch_data).eq("id", str(user.user_id)).execute()
+                if res.data:
+                    row = res.data[0]
+                    return ProfileResponse(
+                        id=UUID(row["id"]),
+                        email=row.get("email"),
+                        display_name=row.get("display_name"),
+                        theme_preference=row.get("theme_preference", "warmth"),
+                        wellness_concerns=row.get("wellness_concerns") or [],
+                        is_parent_guardian=bool(row.get("is_parent_guardian", False)),
+                        child_age_group=row.get("child_age_group"),
+                        guardian_consent_confirmed=bool(row.get("guardian_consent_confirmed", False)),
+                        avatar_url=row.get("avatar_url"),
+                        created_at=row["created_at"],
+                        updated_at=row["updated_at"],
+                        selected_brands=current.selected_brands,
+                    )
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
+        rec = self.profiles.get(user.user_id)
+        if not rec:
+            rec = current.model_dump(exclude={"selected_brands"})
+            self.profiles[user.user_id] = rec
+        rec.update(patch_data)
         rec["updated_at"] = datetime.now(timezone.utc)
         return ProfileResponse(
             **rec,
-            selected_brands=self.user_brands.get(user.user_id, []),
+            selected_brands=self.user_brands.get(user.user_id, current.selected_brands),
         )
 
     def set_user_brands(self, user: UserContext, brand_ids: List[str]) -> List[str]:
+        self._refresh_catalogue_from_supabase()
         valid_ids = [b for b in brand_ids if b in self.brands]
+
+        client = get_supabase_client()
+        if client:
+            try:
+                self.get_or_create_profile(user)
+                client.table("user_brands").delete().eq("user_id", str(user.user_id)).execute()
+                if valid_ids:
+                    client.table("user_brands").insert(
+                        [{"user_id": str(user.user_id), "brand_id": bid} for bid in valid_ids]
+                    ).execute()
+                return valid_ids
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         self.user_brands[user.user_id] = valid_ids
         return valid_ids
 
     # --- Brand & Product Operations ---
     def list_brands(self) -> List[BrandResponse]:
+        self._refresh_catalogue_from_supabase()
         return [BrandResponse(**b) for b in self.brands.values()]
+
+    def _get_saved_product_ids(self, user: Optional[UserContext]) -> List[UUID]:
+        if not user:
+            return []
+        client = get_supabase_client()
+        if client:
+            try:
+                res = client.table("user_products").select("product_id").eq("user_id", str(user.user_id)).execute()
+                if res.data is not None:
+                    remote_ids = [UUID(r["product_id"]) for r in res.data]
+                    # In dev/test when synthetic user falls back to memory, merge local saved IDs
+                    local_ids = self.user_saved_products.get(user.user_id, [])
+                    return list(set(remote_ids + local_ids)) if not self.settings.is_production else remote_ids
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+        return self.user_saved_products.get(user.user_id, [])
 
     def list_products(
         self,
@@ -285,7 +493,8 @@ class CoreDataRepository:
         search: Optional[str] = None,
         saved_only: bool = False,
     ) -> List[ProductSummaryResponse]:
-        saved_ids = self.user_saved_products.get(user.user_id, []) if user else []
+        self._refresh_catalogue_from_supabase()
+        saved_ids = self._get_saved_product_ids(user)
 
         results = []
         for p in self.products.values():
@@ -299,6 +508,7 @@ class CoreDataRepository:
                     term in p["title"].lower()
                     or term in p["description"].lower()
                     or term in p["category"].lower()
+                    or any(term in ing["name"].lower() for ing in p.get("ingredients", []))
                 )
                 if not matches:
                     continue
@@ -327,11 +537,12 @@ class CoreDataRepository:
         return results
 
     def get_product(self, product_id: UUID, user: Optional[UserContext] = None) -> Optional[ProductDetailResponse]:
+        self._refresh_catalogue_from_supabase()
         p = self.products.get(product_id)
         if not p:
             return None
 
-        saved_ids = self.user_saved_products.get(user.user_id, []) if user else []
+        saved_ids = self._get_saved_product_ids(user)
         brand_name = self.brands[p["brand_id"]]["name"]
 
         ingredients = [ProductIngredientResponse(**i) for i in p.get("ingredients", [])]
@@ -357,6 +568,29 @@ class CoreDataRepository:
         )
 
     def toggle_save_product(self, user: UserContext, product_id: UUID) -> bool:
+        client = get_supabase_client()
+        if client:
+            try:
+                existing = (
+                    client.table("user_products")
+                    .select("id")
+                    .eq("user_id", str(user.user_id))
+                    .eq("product_id", str(product_id))
+                    .execute()
+                )
+                if existing.data:
+                    client.table("user_products").delete().eq("id", existing.data[0]["id"]).execute()
+                    return False
+                self.get_or_create_profile(user)
+                ins = client.table("user_products").insert(
+                    {"user_id": str(user.user_id), "product_id": str(product_id)}
+                ).execute()
+                if ins.data:
+                    return True
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         if user.user_id not in self.user_saved_products:
             self.user_saved_products[user.user_id] = []
 
@@ -364,13 +598,75 @@ class CoreDataRepository:
         if product_id in saved:
             saved.remove(product_id)
             return False
-        else:
-            saved.append(product_id)
-            return True
+        saved.append(product_id)
+        return True
 
     # --- Routine Operations ---
+    def _build_routine_response(self, r: dict, items_raw: List[dict], is_done_today: bool) -> RoutineResponse:
+        self._refresh_catalogue_from_supabase()
+        items = []
+        for it in items_raw:
+            prod_id = UUID(str(it["product_id"])) if it.get("product_id") else None
+            prod = self.products.get(prod_id) if prod_id else None
+            items.append(
+                RoutineItemResponse(
+                    id=UUID(str(it["id"])),
+                    routine_id=UUID(str(r["id"])),
+                    product_id=prod_id,
+                    product_title=prod["title"] if prod else None,
+                    brand_id=prod["brand_id"] if prod else None,
+                    custom_item_name=it.get("custom_item_name"),
+                    custom_instructions=it.get("custom_instructions"),
+                    dosage=it.get("dosage"),
+                    order_index=int(it.get("order_index", 0)),
+                )
+            )
+
+        return RoutineResponse(
+            id=UUID(str(r["id"])),
+            user_id=UUID(str(r["user_id"])),
+            title=r["title"],
+            category=r["category"],
+            description=r.get("description"),
+            scheduled_time=str(r["scheduled_time"]),
+            scheduled_days=list(r["scheduled_days"]),
+            is_active=bool(r["is_active"]),
+            items=items,
+            is_completed_today=is_done_today,
+            created_at=r["created_at"],
+            updated_at=r["updated_at"],
+        )
+
     def list_routines(self, user: UserContext) -> List[RoutineResponse]:
         today_date = date.today()
+        client = get_supabase_client()
+
+        if client:
+            try:
+                r_res = client.table("routines").select("*").eq("user_id", str(user.user_id)).order("created_at").execute()
+                if r_res.data:
+                    routine_ids = [r["id"] for r in r_res.data]
+                    items_res = client.table("routine_items").select("*").in_("routine_id", routine_ids).order("order_index").execute()
+                    logs_res = (
+                        client.table("routine_logs")
+                        .select("*")
+                        .eq("user_id", str(user.user_id))
+                        .eq("logged_date", today_date.isoformat())
+                        .eq("status", "completed")
+                        .execute()
+                    )
+                    done_ids = {lg["routine_id"] for lg in (logs_res.data or [])}
+                    items_map: Dict[str, List[dict]] = {}
+                    for it in (items_res.data or []):
+                        items_map.setdefault(it["routine_id"], []).append(it)
+                    return [
+                        self._build_routine_response(r, items_map.get(r["id"], []), r["id"] in done_ids)
+                        for r in r_res.data
+                    ]
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         user_routines = [
             r for r in self.routines.values()
             if r["user_id"] == user.user_id
@@ -379,51 +675,51 @@ class CoreDataRepository:
         responses = []
         for r in user_routines:
             items_raw = self.routine_items.get(r["id"], [])
-            items = []
-            for it in items_raw:
-                prod = self.products.get(it["product_id"]) if it.get("product_id") else None
-                items.append(
-                    RoutineItemResponse(
-                        id=it["id"],
-                        routine_id=r["id"],
-                        product_id=it.get("product_id"),
-                        product_title=prod["title"] if prod else None,
-                        brand_id=prod["brand_id"] if prod else None,
-                        custom_item_name=it.get("custom_item_name"),
-                        custom_instructions=it.get("custom_instructions"),
-                        dosage=it.get("dosage"),
-                        order_index=it.get("order_index", 0),
-                    )
-                )
-
-            # Check if logged today
             user_logs = self.routine_logs.get(user.user_id, [])
             is_done_today = any(
                 lg["routine_id"] == r["id"] and lg["logged_date"] == today_date and lg["status"] == "completed"
                 for lg in user_logs
             )
-
-            responses.append(
-                RoutineResponse(
-                    id=r["id"],
-                    user_id=r["user_id"],
-                    title=r["title"],
-                    category=r["category"],
-                    description=r.get("description"),
-                    scheduled_time=r["scheduled_time"],
-                    scheduled_days=r["scheduled_days"],
-                    is_active=r["is_active"],
-                    items=items,
-                    is_completed_today=is_done_today,
-                    created_at=r["created_at"],
-                    updated_at=r["updated_at"],
-                )
-            )
+            responses.append(self._build_routine_response(r, items_raw, is_done_today))
         return responses
 
     def create_routine(self, user: UserContext, payload: RoutineCreate) -> RoutineResponse:
         routine_id = uuid4()
         now = datetime.now(timezone.utc)
+        client = get_supabase_client()
+
+        if client:
+            try:
+                self.get_or_create_profile(user)
+                r_ins = client.table("routines").insert({
+                    "id": str(routine_id),
+                    "user_id": str(user.user_id),
+                    "title": payload.title,
+                    "category": payload.category,
+                    "description": payload.description,
+                    "scheduled_time": payload.scheduled_time,
+                    "scheduled_days": payload.scheduled_days,
+                    "is_active": payload.is_active,
+                }).execute()
+                if r_ins.data:
+                    items_rows = []
+                    for idx, item in enumerate(payload.items):
+                        item_row = {
+                            "id": str(uuid4()),
+                            "routine_id": str(routine_id),
+                            "product_id": str(item.product_id) if item.product_id else None,
+                            "custom_item_name": item.custom_item_name,
+                            "custom_instructions": item.custom_instructions,
+                            "dosage": item.dosage,
+                            "order_index": item.order_index if item.order_index else idx,
+                        }
+                        items_rows.append(item_row)
+                    if items_rows:
+                        client.table("routine_items").insert(items_rows).execute()
+                    return self._build_routine_response(r_ins.data[0], items_rows, False)
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
 
         routine_rec = {
             "id": routine_id,
@@ -454,55 +750,106 @@ class CoreDataRepository:
             items_list.append(item_rec)
 
         self.routine_items[routine_id] = items_list
-
         return self.get_routine(routine_id, user)  # type: ignore
 
     def get_routine(self, routine_id: UUID, user: UserContext) -> Optional[RoutineResponse]:
+        today_date = date.today()
+        client = get_supabase_client()
+        if client:
+            try:
+                r_res = (
+                    client.table("routines")
+                    .select("*")
+                    .eq("id", str(routine_id))
+                    .eq("user_id", str(user.user_id))
+                    .execute()
+                )
+                if r_res.data:
+                    items_res = (
+                        client.table("routine_items")
+                        .select("*")
+                        .eq("routine_id", str(routine_id))
+                        .order("order_index")
+                        .execute()
+                    )
+                    logs_res = (
+                        client.table("routine_logs")
+                        .select("id")
+                        .eq("routine_id", str(routine_id))
+                        .eq("user_id", str(user.user_id))
+                        .eq("logged_date", today_date.isoformat())
+                        .eq("status", "completed")
+                        .execute()
+                    )
+                    return self._build_routine_response(
+                        r_res.data[0],
+                        items_res.data or [],
+                        bool(logs_res.data),
+                    )
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         r = self.routines.get(routine_id)
         if not r or r["user_id"] != user.user_id:
             return None
 
-        today_date = date.today()
         items_raw = self.routine_items.get(routine_id, [])
-        items = []
-        for it in items_raw:
-            prod = self.products.get(it["product_id"]) if it.get("product_id") else None
-            items.append(
-                RoutineItemResponse(
-                    id=it["id"],
-                    routine_id=routine_id,
-                    product_id=it.get("product_id"),
-                    product_title=prod["title"] if prod else None,
-                    brand_id=prod["brand_id"] if prod else None,
-                    custom_item_name=it.get("custom_item_name"),
-                    custom_instructions=it.get("custom_instructions"),
-                    dosage=it.get("dosage"),
-                    order_index=it.get("order_index", 0),
-                )
-            )
-
         user_logs = self.routine_logs.get(user.user_id, [])
         is_done_today = any(
             lg["routine_id"] == r["id"] and lg["logged_date"] == today_date and lg["status"] == "completed"
             for lg in user_logs
         )
-
-        return RoutineResponse(
-            id=r["id"],
-            user_id=r["user_id"],
-            title=r["title"],
-            category=r["category"],
-            description=r.get("description"),
-            scheduled_time=r["scheduled_time"],
-            scheduled_days=r["scheduled_days"],
-            is_active=r["is_active"],
-            items=items,
-            is_completed_today=is_done_today,
-            created_at=r["created_at"],
-            updated_at=r["updated_at"],
-        )
+        return self._build_routine_response(r, items_raw, is_done_today)
 
     def update_routine(self, routine_id: UUID, user: UserContext, payload: RoutineUpdate) -> Optional[RoutineResponse]:
+        client = get_supabase_client()
+        if client:
+            try:
+                existing = (
+                    client.table("routines")
+                    .select("id")
+                    .eq("id", str(routine_id))
+                    .eq("user_id", str(user.user_id))
+                    .execute()
+                )
+                if existing.data:
+                    patch: Dict[str, object] = {}
+                    if payload.title is not None:
+                        patch["title"] = payload.title
+                    if payload.category is not None:
+                        patch["category"] = payload.category
+                    if payload.description is not None:
+                        patch["description"] = payload.description
+                    if payload.scheduled_time is not None:
+                        patch["scheduled_time"] = payload.scheduled_time
+                    if payload.scheduled_days is not None:
+                        patch["scheduled_days"] = payload.scheduled_days
+                    if payload.is_active is not None:
+                        patch["is_active"] = payload.is_active
+                    if patch:
+                        client.table("routines").update(patch).eq("id", str(routine_id)).eq("user_id", str(user.user_id)).execute()
+                    if payload.items is not None:
+                        client.table("routine_items").delete().eq("routine_id", str(routine_id)).execute()
+                        items_rows = [
+                            {
+                                "id": str(uuid4()),
+                                "routine_id": str(routine_id),
+                                "product_id": str(item.product_id) if item.product_id else None,
+                                "custom_item_name": item.custom_item_name,
+                                "custom_instructions": item.custom_instructions,
+                                "dosage": item.dosage,
+                                "order_index": item.order_index if item.order_index else idx,
+                            }
+                            for idx, item in enumerate(payload.items)
+                        ]
+                        if items_rows:
+                            client.table("routine_items").insert(items_rows).execute()
+                    return self.get_routine(routine_id, user)
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         r = self.routines.get(routine_id)
         if not r or r["user_id"] != user.user_id:
             return None
@@ -540,6 +887,22 @@ class CoreDataRepository:
         return self.get_routine(routine_id, user)
 
     def delete_routine(self, routine_id: UUID, user: UserContext) -> bool:
+        client = get_supabase_client()
+        if client:
+            try:
+                res = (
+                    client.table("routines")
+                    .delete()
+                    .eq("id", str(routine_id))
+                    .eq("user_id", str(user.user_id))
+                    .execute()
+                )
+                if res.data:
+                    return True
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
         r = self.routines.get(routine_id)
         if not r or r["user_id"] != user.user_id:
             return False
@@ -558,12 +921,45 @@ class CoreDataRepository:
         log_id = uuid4()
         now = datetime.now(timezone.utc)
         log_date = payload.logged_date or date.today()
+        client = get_supabase_client()
+
+        if client:
+            try:
+                db_payload = {
+                    "id": str(log_id),
+                    "routine_id": str(payload.routine_id),
+                    "user_id": str(user.user_id),
+                    "logged_date": log_date.isoformat(),
+                    "status": payload.status,
+                    "skip_reason": payload.skip_reason,
+                    "notes": payload.notes,
+                    "completed_at": now.isoformat(),
+                }
+                res = client.table("routine_logs").upsert(
+                    db_payload,
+                    on_conflict="routine_id,logged_date",
+                ).execute()
+                if res.data:
+                    row = res.data[0]
+                    return RoutineLogResponse(
+                        id=UUID(row["id"]),
+                        routine_id=UUID(row["routine_id"]),
+                        routine_title=routine.title,
+                        user_id=UUID(row["user_id"]),
+                        logged_date=date.fromisoformat(row["logged_date"]),
+                        status=row["status"],
+                        skip_reason=row.get("skip_reason"),
+                        notes=row.get("notes"),
+                        completed_at=row["completed_at"],
+                    )
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
 
         if user.user_id not in self.routine_logs:
             self.routine_logs[user.user_id] = []
 
         logs = self.routine_logs[user.user_id]
-        # remove existing log for same day if updating
         logs[:] = [lg for lg in logs if not (lg["routine_id"] == payload.routine_id and lg["logged_date"] == log_date)]
 
         log_rec = {
@@ -581,20 +977,42 @@ class CoreDataRepository:
 
         return RoutineLogResponse(**log_rec)
 
+    def get_user_completed_dates(self, user: UserContext) -> List[date]:
+        """Return sorted unique completed dates across Supabase and (in dev/test) local logs."""
+        dates_set: set[date] = set()
+        client = get_supabase_client()
+        if client:
+            try:
+                res = (
+                    client.table("routine_logs")
+                    .select("logged_date")
+                    .eq("user_id", str(user.user_id))
+                    .eq("status", "completed")
+                    .execute()
+                )
+                for row in (res.data or []):
+                    dates_set.add(date.fromisoformat(row["logged_date"]))
+            except Exception as exc:
+                if not self._allow_fallback_on_error(exc):
+                    raise
+
+        if not self.settings.is_production:
+            for lg in self.routine_logs.get(user.user_id, []):
+                if lg["status"] == "completed":
+                    dates_set.add(lg["logged_date"])
+
+        return sorted(dates_set)
+
     def get_summary_stats(self, user: UserContext) -> RoutineSummaryStats:
         routines = self.list_routines(user)
         active_routines = [r for r in routines if r.is_active]
         today_date = date.today()
-        # 1-7 ISO weekday
         iso_weekday = today_date.isoweekday()
 
         due_today = [r for r in active_routines if iso_weekday in r.scheduled_days]
         completed_today = [r for r in due_today if r.is_completed_today]
 
-        # Calculate consistency streak (consecutive days with at least 1 completed routine)
-        user_logs = self.routine_logs.get(user.user_id, [])
-        completed_dates = {lg["logged_date"] for lg in user_logs if lg["status"] == "completed"}
-
+        completed_dates = set(self.get_user_completed_dates(user))
         streak = 0
         check_date = today_date if today_date in completed_dates else today_date.fromordinal(today_date.toordinal() - 1)
         while check_date in completed_dates:

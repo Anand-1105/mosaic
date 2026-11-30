@@ -120,8 +120,15 @@ async def get_discover_suited_products(
     best_suited: List[SuitedProductItem] = []
     other_products: List[SuitedProductItem] = []
 
+    # Pre-fetch product details once to eliminate N+1 lookups during routine-synergy checks
+    products_by_id = {}
     for s in summaries:
-        prod_detail = core_repo.get_product(s.id, user=user)
+        d = core_repo.get_product(s.id, user=user)
+        if d:
+            products_by_id[s.id] = d
+
+    for s in summaries:
+        prod_detail = products_by_id.get(s.id)
         if not prod_detail:
             continue
 
@@ -131,6 +138,7 @@ async def get_discover_suited_products(
             preferences=preferences,
             user_routines=user_routines,
             user_brands=user_brand_ids,
+            products_by_id=products_by_id,
         )
 
         # Do not include hard safety exclusions in recommendations or other catalogue if age/safety violated

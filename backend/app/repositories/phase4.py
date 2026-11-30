@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 from app.core.config import get_settings
 from app.integrations.supabase import get_supabase_client
 from app.repositories.core import get_repository as get_core_repo
+from app.services.cloudinary import generate_signed_progress_url, is_cloudinary_configured
+from app.services.notifications import user_local_today
 from app.schemas.phase2 import UserContext
 from app.schemas.phase4 import (
     MilestoneBadge,
@@ -41,6 +43,14 @@ class Phase4Repository:
         self.push_devices: Dict[UUID, List[dict]] = {}
         self.notification_preferences: Dict[UUID, dict] = {}
 
+    def _hydrate_photo_url(self, row: dict) -> ProgressPhotoResponse:
+        data = dict(row)
+        if is_cloudinary_configured() and data.get("cloudinary_public_id"):
+            signed = generate_signed_progress_url(data["cloudinary_public_id"])
+            if signed:
+                data["secure_url"] = signed
+        return ProgressPhotoResponse(**data)
+
     # --- Progress Photos ---
     def list_photos(self, user: UserContext, category: Optional[str] = None) -> ProgressPhotoListResponse:
         client = get_supabase_client()
@@ -51,10 +61,11 @@ class Phase4Repository:
                     query = query.eq("category", category)
                 res = query.order("taken_at", desc=True).execute()
                 if res.data:
-                    items = [ProgressPhotoResponse(**row) for row in res.data]
+                    items = [self._hydrate_photo_url(row) for row in res.data]
                     return ProgressPhotoListResponse(items=items, total=len(items))
             except Exception:
-                pass
+                if self.settings.is_production:
+                    raise
 
         user_photos = self.progress_photos.get(user.user_id, [])
         if category:
@@ -62,7 +73,7 @@ class Phase4Repository:
         else:
             filtered = list(user_photos)
         filtered.sort(key=lambda x: x["taken_at"], reverse=True)
-        items = [ProgressPhotoResponse(**p) for p in filtered]
+        items = [self._hydrate_photo_url(p) for p in filtered]
         return ProgressPhotoListResponse(items=items, total=len(items))
 
     def create_photo(
@@ -104,14 +115,15 @@ class Phase4Repository:
                 }
                 res = client.table("progress_photos").insert(db_payload).execute()
                 if res.data:
-                    return ProgressPhotoResponse(**res.data[0])
+                    return self._hydrate_photo_url(res.data[0])
             except Exception:
-                pass
+                if self.settings.is_production:
+                    raise
 
         if user.user_id not in self.progress_photos:
             self.progress_photos[user.user_id] = []
         self.progress_photos[user.user_id].append(record)
-        return ProgressPhotoResponse(**record)
+        return self._hydrate_photo_url(record)
 
     def get_photo(self, photo_id: UUID, user: UserContext) -> Optional[ProgressPhotoResponse]:
         client = get_supabase_client()
@@ -119,37 +131,40 @@ class Phase4Repository:
             try:
                 res = client.table("progress_photos").select("*").eq("id", str(photo_id)).eq("user_id", str(user.user_id)).execute()
                 if res.data:
-                    return ProgressPhotoResponse(**res.data[0])
+                    return self._hydrate_photo_url(res.data[0])
             except Exception:
-                pass
+                if self.settings.is_production:
+                    raise
 
         user_photos = self.progress_photos.get(user.user_id, [])
         for p in user_photos:
             if p["id"] == photo_id:
-                return ProgressPhotoResponse(**p)
+                return self._hydrate_photo_url(p)
         return None
 
     def delete_photo(self, photo_id: UUID, user: UserContext) -> bool:
+        deleted_remote = False
         client = get_supabase_client()
         if client:
             try:
-                client.table("progress_photos").delete().eq("id", str(photo_id)).eq("user_id", str(user.user_id)).execute()
+                res = client.table("progress_photos").delete().eq("id", str(photo_id)).eq("user_id", str(user.user_id)).execute()
+                if res.data:
+                    deleted_remote = True
             except Exception:
-                pass
+                if self.settings.is_production:
+                    raise
 
         user_photos = self.progress_photos.get(user.user_id, [])
         initial_len = len(user_photos)
         self.progress_photos[user.user_id] = [p for p in user_photos if p["id"] != photo_id]
-        return len(self.progress_photos[user.user_id]) < initial_len
+        deleted_local = len(self.progress_photos[user.user_id]) < initial_len
+        return deleted_remote or deleted_local
 
     # --- Streaks and Milestones ---
     def calculate_streaks(self, user: UserContext) -> Tuple[int, int, int, Optional[str]]:
-        """Calculate current streak, longest streak, total completed days, and last completion date."""
+        """Calculate current streak, longest streak, total completed days, and last completion date in user's timezone."""
         core_repo = get_core_repo()
-        user_logs = core_repo.routine_logs.get(user.user_id, [])
-        completed_dates = sorted(
-            list({lg["logged_date"] for lg in user_logs if lg["status"] == "completed"})
-        )
+        completed_dates = core_repo.get_user_completed_dates(user)
 
         if not completed_dates:
             return 0, 0, 0, None
@@ -173,11 +188,13 @@ class Phase4Repository:
                 longest = curr_streak
             prev_date = d
 
-        # Calculate current streak (must be today or yesterday)
-        today = date.today()
+        # Calculate current streak respecting user's local timezone boundary
+        prefs = self.get_notification_preferences(user)
+        today = user_local_today(prefs.timezone)
+        completed_set = set(completed_dates)
         current = 0
-        check = today if today in completed_dates else date.fromordinal(today.toordinal() - 1)
-        while check in completed_dates:
+        check = today if today in completed_set else date.fromordinal(today.toordinal() - 1)
+        while check in completed_set:
             current += 1
             check = date.fromordinal(check.toordinal() - 1)
 
