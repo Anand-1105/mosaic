@@ -110,8 +110,21 @@ def upload_progress_photo(
 
 
 def delete_progress_photo(public_id: str) -> bool:
-    """Delete an image asset from Cloudinary."""
+    """Delete an image asset from Cloudinary or local disk in development."""
     if not is_cloudinary_configured():
+        # In development fallback, delete local file if it exists
+        try:
+            from pathlib import Path
+            # public_id format: mosaic_progress/{user_id}/{filename}
+            parts = public_id.split("/")
+            if len(parts) >= 3:
+                user_id = parts[1]
+                filename = f"{parts[2]}.jpg"
+                local_path = Path("uploads/progress_photos") / user_id / filename
+                if local_path.is_file():
+                    local_path.unlink()
+        except Exception:
+            pass
         return True
 
     try:

@@ -170,6 +170,30 @@ export default function JourneyTabScreen() {
   };
 
   const handleDeletePhoto = (photo: ProgressPhoto) => {
+    const executeDelete = async () => {
+      try {
+        await api.deleteProgressPhoto(photo.id);
+        setActivePhoto(null);
+        await loadData();
+      } catch (err: any) {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.alert(err?.message || 'Could not delete photo');
+        } else {
+          Alert.alert('Error', err?.message || 'Could not delete photo');
+        }
+      }
+    };
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const confirmed = window.confirm(
+        'Are you sure you want to permanently delete this photo? This will remove it from both your private gallery and storage.'
+      );
+      if (confirmed) {
+        void executeDelete();
+      }
+      return;
+    }
+
     Alert.alert(
       'Delete Progress Photo',
       'Are you sure you want to permanently delete this photo? This will remove it from both your private gallery and cloud storage.',
@@ -178,15 +202,7 @@ export default function JourneyTabScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: async () => {
-            try {
-              await api.deleteProgressPhoto(photo.id);
-              setActivePhoto(null);
-              await loadData();
-            } catch (err: any) {
-              Alert.alert('Error', err?.message || 'Could not delete photo');
-            }
-          },
+          onPress: () => void executeDelete(),
         },
       ]
     );
