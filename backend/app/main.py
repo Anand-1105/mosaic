@@ -15,6 +15,7 @@ from app.api.v1.notifications import router as notifications_router
 from app.api.v1.personalisation import router as personalisation_router
 from app.api.v1.profiles import router as profiles_router
 from app.api.v1.routines import router as routines_router
+from app.api.v1.scanner import router as scanner_router
 from app.api.v1.streaks import router as streaks_router
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(notifications_router, prefix=settings.API_V1_PREFIX)
     app.include_router(personalisation_router, prefix=settings.API_V1_PREFIX)
     app.include_router(intelligence_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(scanner_router, prefix=settings.API_V1_PREFIX)
     return app
 
 

@@ -36,7 +36,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/phase1.test.ts tests/phase7.test.ts"
+    "test": "node --experimental-strip-types --test tests/phase1.test.ts tests/phase7.test.ts tests/phase8a.test.ts"
   },
   "private": true
 }

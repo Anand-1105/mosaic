@@ -60,7 +60,8 @@ Run the SQL scripts in **Supabase Dashboard -> SQL Editor** in strict chronologi
 2. `supabase/migrations/20261129_002_phase4_personalisation.sql` (Progress gallery, achievements, push devices, notification prefs)
 3. `supabase/migrations/20261129_003_phase5_personalisation.sql` (Wellness assessments, answers, preferences, recommendation history)
 4. `supabase/migrations/20261130_004_phase7_security_hardening.sql` (RLS `DELETE` policies, `set_updated_at` `search_path` hardening, unique assessment index, `anon` privilege revocation)
-5. `supabase/seed.sql` (Verified brands, products, ingredients, and clinical evidence sources)
+5. `supabase/migrations/20261130_005_phase8a_scan_history.sql` (Universal AI Product Scanner `scan_history` table and strict RLS)
+6. `supabase/seed.sql` (Verified brands, products, ingredients, and clinical evidence sources)
 
 > **Note**: Currently, live Supabase contains verified ingredient records for 3 core products (`Redensyl Hair Tonic`, `Niacinamide Serum`, `Kids Nutri-Mix`) and `0` ingredient rows for the other 3 seeded products (`Vitality Multivitamin`, `Biotin Hair Gummies`, `Kids Multivitamin`). Update `seed.sql` with verified formulation sheets before exposing detailed INCI panels for those 3 items.
 

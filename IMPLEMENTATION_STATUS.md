@@ -253,8 +253,6 @@
 
 ---
 
----
-
 ## Phase 7: Production Hardening, Application Polish & Release Readiness (Completed — Pending Operational Credentials)
 - **Status**: Engineering Complete & Verified; Operational Sign-off Items Documented Below
 - **Delivered**:
@@ -286,3 +284,27 @@
      - Real Cloudinary cloud credentials (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) must be provisioned.
      - Apply `supabase/migrations/20261130_004_phase7_security_hardening.sql` to remote Supabase.
      - Run `npx eas init` inside `mobile/` and configure production backend HTTPS domain & store signing credentials.
+
+---
+
+## Phase 8A: Universal AI Product Scanner (Completed & Verified)
+- **Status**: Completed & Verified (Pending Remote Migration `005` Execution & Host `tesseract-ocr` Binary Check)
+- **Delivered**:
+  1. **Multi-Image OCR & Normalization** (`backend/app/services/ocr.py`):
+     - Reused existing Tesseract pipeline and added `normalize_label_text` (preserves ingredient spellings & declared units), `extract_structured_label_fields` (name, brand, ingredients, declared concentrations only when explicitly stated, nutrition facts, serving size, allergens, intended age range, usage directions, warnings, manufacturer claims, missing fields), `detect_multi_panel_mismatch` (alerts on conflicting brands across photos), and `suggest_category_from_text`.
+  2. **Structured GroqCloud Analysis & Verified Ingredient Evidence** (`backend/app/services/universal_scanner.py`):
+     - Supports both **Man Matters**, **Be Bodywise**, **Little Joys** and any external product outside the catalogue.
+     - Enforces strict JSON schema with automatic multi-key rotation and graceful deterministic fallback on invalid/malformed AI output.
+     - Clearly separates OCR-extracted facts, AI-inferred classifications, verified ingredient provenance (`well_established`, `limited_or_emerging`, `unavailable`), manufacturer claims, and unknown information. Never invents PubMed citations, URLs, or ingredient concentrations.
+  3. **Deterministic Universal Compatibility & Child/Nutrition Safeguards** (`backend/app/services/universal_scanner.py`):
+     - Reuses Phase 6.1 `compute_deterministic_compatibility` for Mosaic catalogue items; deterministically evaluates Skincare, Haircare, and Nutrition items using authenticated user profile traits, concerns, avoidances, and allergen sensitivities.
+     - **Little Joys & Pediatric Safeguards**: Enforces parent/guardian authorization, compares product declared age suitability strictly against recorded `child_age_group` (never infers child age from images), blocks adult supplements (`18+`) for children, flags unknown age suitability as `unable_to_assess`, detects tree-nut/dairy/gluten/soy allergens, escalates pediatric/pregnancy/medication scenarios to healthcare professionals, and refuses to calculate/prescribe doses or diagnose deficiencies.
+  4. **Scan History & Backend Endpoints** (`backend/app/api/v1/scanner.py`, `backend/app/repositories/phase8a.py`, `supabase/migrations/20261130_005_phase8a_scan_history.sql`):
+     - `POST /api/v1/scanner/extract`: Multi-panel OCR & field review (`ocr_upload` rate limit).
+     - `POST /api/v1/scanner/analyse` & `POST /api/v1/scanner/reanalyse`: Structured GroqCloud + deterministic compatibility (`ai` rate limit).
+     - `POST /api/v1/scanner/history`, `GET /api/v1/scanner/history`, `DELETE /api/v1/scanner/history/{scan_id}`: User-owned private scan history backed by `scan_history` RLS (no public raw photo retention).
+  5. **Mobile 5-Step Flow & Personalized Mosi Report** (`mobile/app/(tabs)/scan.tsx`, `mobile/src/features/scanner/scannerFlow.ts`):
+     - Capture/upload multiple panels (`Front`, `Ingredients`, `Nutrition Facts`, `Usage/Other`), review & edit OCR text, confirm category/subcategory, view structured A–F Mosi Report, and save/discard/manage Scan History.
+  6. **Verification Results**:
+     - Backend `pytest`: **49/49 passed** (9 new tests in `tests/test_phase8a.py` including mocked valid/invalid Groq outputs, multi-image mismatch, pediatric/guardian/unknown-age safeguards, allergen alerts, rate limits, scan history isolation, and live GroqCloud integration).
+     - Mobile `npx tsc --noEmit`: **0 errors**; Mobile unit tests (`npm test`): **10/10 passed** (including `tests/phase8a.test.ts`).

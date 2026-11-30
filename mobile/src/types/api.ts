@@ -395,3 +395,131 @@ export interface ProductDetailPersonalizedResponse {
   ingredient_intelligence: IngredientIntelligenceItem[];
 }
 
+// -----------------------------------------------------------------------------
+// Phase 8A: Universal AI Product Scanner
+// -----------------------------------------------------------------------------
+export type ScannerCategory = 'skincare' | 'haircare' | 'nutrition' | 'unknown';
+export type ScannerPanelType = 'front' | 'ingredients' | 'nutrition' | 'other';
+export type ScannerCompatibilityStatus =
+  | 'good_match'
+  | 'potential_match'
+  | 'limited_information'
+  | 'not_recommended'
+  | 'unable_to_assess';
+
+export interface ScannerImageInput {
+  panel_type: ScannerPanelType;
+  image_base64?: string;
+  manual_panel_text?: string;
+}
+
+export interface ExtractedLabelFields {
+  product_name?: string | null;
+  brand?: string | null;
+  product_category_hint?: string | null;
+  ingredient_list: string[];
+  declared_concentrations: Record<string, string>;
+  nutrition_facts: Record<string, string>;
+  serving_size?: string | null;
+  allergen_declarations: string[];
+  intended_age_range?: string | null;
+  usage_directions?: string | null;
+  warnings_and_precautions: string[];
+  manufacturer_claims: string[];
+  missing_fields: string[];
+}
+
+export interface ScannerExtractResponse {
+  merged_ocr_text: string;
+  per_panel_texts: { panel_type: ScannerPanelType; extracted_text: string; character_count: number }[];
+  extraction_confidence: number;
+  multi_product_mismatch_detected: boolean;
+  mismatch_reason?: string | null;
+  extracted_fields: ExtractedLabelFields;
+  matched_catalogue_product?: ProductDetail | null;
+  is_catalogue_verified: boolean;
+  suggested_category: ScannerCategory;
+  suggested_subcategory?: string | null;
+  category_confidence: number;
+  needs_category_confirmation: boolean;
+}
+
+export interface ScannedIngredientAnalysis {
+  name: string;
+  declared_concentration?: string | null;
+  what_is_it: string;
+  what_does_it_do: string;
+  why_it_matters_to_user: string;
+  precautions?: string | null;
+  evidence_level: 'well_established' | 'limited_or_emerging' | 'unavailable';
+  evidence_provenance: string;
+  evidence_url?: string | null;
+}
+
+export interface ScannerAnalyseResponse {
+  identification: {
+    product_name: string;
+    brand: string;
+    category: ScannerCategory;
+    subcategory?: string | null;
+    identification_confidence: number;
+    is_mosaic_catalogue: boolean;
+    catalogue_product_id?: string | null;
+  };
+  compatibility: {
+    status: ScannerCompatibilityStatus;
+    compatibility_score?: number | null;
+    match_reasons: string[];
+    preference_conflicts: string[];
+    safety_warnings: string[];
+    allergen_warnings: string[];
+    missing_information: string[];
+    evidence_confidence: 'high' | 'moderate' | 'low';
+    requires_professional_guidance: boolean;
+    guardian_authorisation_required: boolean;
+    age_suitability_status: 'appropriate' | 'restricted_age' | 'unknown_age_suitability' | 'not_applicable';
+    explanation: string;
+  };
+  ingredient_breakdown: ScannedIngredientAnalysis[];
+  intended_suitability: {
+    target_audience_or_type: string;
+    declared_age_suitability?: string | null;
+    manufacturer_claims: string[];
+    independent_evidence_notes: string[];
+  };
+  potential_concerns: {
+    ingredient_avoidances: string[];
+    allergens: string[];
+    missing_information: string[];
+    precautions: string[];
+  };
+  mosi_final_explanation: string;
+  ocr_extracted_facts: ExtractedLabelFields;
+  ai_inferred_classifications: Record<string, any>;
+  unknown_information: string[];
+  ai_model: string;
+  analysis_warnings: string[];
+}
+
+export interface ScanHistoryItem {
+  id: string;
+  user_id: string;
+  product_name?: string | null;
+  brand_name?: string | null;
+  category: ScannerCategory;
+  subcategory?: string | null;
+  extracted_ocr_text: string;
+  corrected_user_text?: string | null;
+  classification: Record<string, any>;
+  analysis_result: ScannerAnalyseResponse;
+  evidence_references: any[];
+  compatibility_result: Record<string, any>;
+  image_count: number;
+  scan_timestamp: string;
+}
+
+export interface ScanHistoryListResponse {
+  items: ScanHistoryItem[];
+  total: number;
+}
+

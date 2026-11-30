@@ -825,6 +825,93 @@ export class ApiClient {
       { cacheKey: `match_${productId}` }
     );
   }
+
+  // --- Phase 8A: Universal AI Product Scanner ---
+  async extractScannerLabels(payload: {
+    images: import('../types/api').ScannerImageInput[];
+    manual_text?: string;
+  }): Promise<import('../types/api').ScannerExtractResponse> {
+    return this.request<import('../types/api').ScannerExtractResponse>(
+      '/scanner/extract',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: 'scanner_extract', timeoutMs: EXTENDED_TIMEOUT_MS }
+    );
+  }
+
+  async analyseScannedProduct(payload: {
+    ocr_text: string;
+    corrected_text?: string;
+    selected_category: import('../types/api').ScannerCategory;
+    selected_subcategory?: string;
+    product_name_override?: string;
+    brand_override?: string;
+    image_count?: number;
+    guardian_confirmed?: boolean;
+  }): Promise<import('../types/api').ScannerAnalyseResponse> {
+    return this.request<import('../types/api').ScannerAnalyseResponse>(
+      '/scanner/analyse',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: 'scanner_analyse', timeoutMs: EXTENDED_TIMEOUT_MS }
+    );
+  }
+
+  async reanalyseScannedProduct(payload: {
+    ocr_text: string;
+    corrected_text?: string;
+    selected_category: import('../types/api').ScannerCategory;
+    selected_subcategory?: string;
+    product_name_override?: string;
+    brand_override?: string;
+    image_count?: number;
+    guardian_confirmed?: boolean;
+  }): Promise<import('../types/api').ScannerAnalyseResponse> {
+    return this.request<import('../types/api').ScannerAnalyseResponse>(
+      '/scanner/reanalyse',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: 'scanner_reanalyse', timeoutMs: EXTENDED_TIMEOUT_MS }
+    );
+  }
+
+  async saveScanReport(payload: {
+    extracted_ocr_text: string;
+    corrected_user_text?: string;
+    image_count: number;
+    report: import('../types/api').ScannerAnalyseResponse;
+  }): Promise<import('../types/api').ScanHistoryItem> {
+    return this.request<import('../types/api').ScanHistoryItem>(
+      '/scanner/history',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { mutationLockKey: 'scanner_save' }
+    );
+  }
+
+  async getScanHistory(): Promise<import('../types/api').ScanHistoryListResponse> {
+    return this.request<import('../types/api').ScanHistoryListResponse>(
+      '/scanner/history',
+      {},
+      { cacheKey: 'scanner_history' }
+    );
+  }
+
+  async deleteScanHistoryItem(scanId: string): Promise<void> {
+    return this.request<void>(
+      `/scanner/history/${scanId}`,
+      { method: 'DELETE' },
+      { mutationLockKey: `scanner_del:${scanId}` }
+    );
+  }
 }
 
 export const api = new ApiClient();

@@ -87,10 +87,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         # Select appropriate limit bucket
-        if "/ai/" in path or "/intelligence/chat" in path:
+        if "/ai/" in path or "/intelligence/chat" in path or "/scanner/analyse" in path or "/scanner/reanalyse" in path:
             bucket = "ai"
             max_req, window_s = _parse_rate_limit(settings.RATE_LIMIT_AI)
-        elif "/scans/" in path or "/gallery/upload" in path:
+        elif "/scans/" in path or "/scanner/extract" in path or "/gallery/upload" in path:
             bucket = "ocr_upload"
             max_req, window_s = _parse_rate_limit(settings.RATE_LIMIT_OCR)
         else:
