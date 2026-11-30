@@ -7,6 +7,7 @@ import {
   Image,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +18,7 @@ import {
 import { Mosi } from '../../src/components/mosi';
 import { ExpandableIngredientCard } from '../../src/components/product/ExpandableIngredientCard';
 import { AppText, Button, Card, Chip, ScreenContainer } from '../../src/components/ui';
+import { WebCameraModal } from '../../src/components/WebCameraModal';
 import {
   addOrReplacePanel,
   canStartExtraction,
@@ -82,7 +84,18 @@ export default function UniversalScannerTabScreen() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
 
+  // Web Webcam Modal
+  const [webCameraVisible, setWebCameraVisible] = useState(false);
+  const [pendingReplacePanelId, setPendingReplacePanelId] = useState<string | undefined>(undefined);
+
   const handlePickPanelImage = async (useCamera: boolean, replacePanelId?: string) => {
+    // If desktop web user taps "Take Photo", launch browser MediaDevices camera modal
+    if (useCamera && Platform.OS === 'web') {
+      setPendingReplacePanelId(replacePanelId);
+      setWebCameraVisible(true);
+      return;
+    }
+
     try {
       setFlowError(null);
       const perm = useCamera
@@ -122,6 +135,17 @@ export default function UniversalScannerTabScreen() {
     } catch (err: any) {
       Alert.alert('Image Selection Error', err?.message || 'Unable to load image.');
     }
+  };
+
+  const handleWebCameraCapture = (captured: { uri: string; base64: string }) => {
+    const nextPanel: CapturedPanel = {
+      id: pendingReplacePanelId || `${activePanelType}-${Date.now()}`,
+      panel_type: activePanelType,
+      uri: captured.uri,
+      base64: captured.base64,
+    };
+    setPanels((prev) => addOrReplacePanel(prev, nextPanel));
+    setPendingReplacePanelId(undefined);
   };
 
   const handleExtractLabels = async () => {
@@ -845,6 +869,17 @@ export default function UniversalScannerTabScreen() {
           )}
         </ScreenContainer>
       </Modal>
+
+      {/* Web Camera Modal (Desktop Web Only) */}
+      <WebCameraModal
+        visible={webCameraVisible}
+        onClose={() => {
+          setWebCameraVisible(false);
+          setPendingReplacePanelId(undefined);
+        }}
+        onCapture={handleWebCameraCapture}
+        panelLabel={PANEL_OPTIONS.find((o) => o.id === activePanelType)?.label}
+      />
     </ScreenContainer>
   );
 }

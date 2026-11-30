@@ -120,9 +120,20 @@ async def serve_local_progress_photo(
         raise HTTPException(status_code=404, detail="Photo not found")
 
     mime = "image/jpeg"
-    if safe_file.endswith(".png"):
-        mime = "image/png"
-    elif safe_file.endswith(".webp"):
-        mime = "image/webp"
+    try:
+        with open(target_path, "rb") as f:
+            header = f.read(16)
+        if header.startswith(b"\x89PNG\r\n\x1a\n"):
+            mime = "image/png"
+        elif header.startswith(b"RIFF") and b"WEBP" in header:
+            mime = "image/webp"
+        elif header.startswith(b"\xff\xd8\xff"):
+            mime = "image/jpeg"
+        elif safe_file.endswith(".png"):
+            mime = "image/png"
+        elif safe_file.endswith(".webp"):
+            mime = "image/webp"
+    except Exception:
+        pass
 
     return FileResponse(target_path, media_type=mime)

@@ -22,8 +22,8 @@ export default function MainTabsLayout() {
             paddingTop: 8,
             paddingBottom: 10,
           },
-          tabBarActiveTintColor: theme.colors.accent,
-          tabBarInactiveTintColor: theme.colors.navigationInactive,
+          tabBarActiveTintColor: theme.colors.tabActiveForeground,
+          tabBarInactiveTintColor: theme.colors.tabInactiveForeground,
           tabBarLabelStyle: {
             fontSize: 11,
             fontWeight: '600',

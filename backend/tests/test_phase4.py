@@ -15,9 +15,22 @@ USER_2_HEADERS = {
 }
 
 
+# Minimal valid 1x1 JPEG image bytes
+VALID_JPEG_BYTES = (
+    b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00H\x00H\x00\x00"
+    b"\xff\xdb\x00C\x00\x08\x06\x06\x07\x06\x05\x08\x07\x07\x07\t\t"
+    b"\x08\n\x0c\x14\r\x0c\x0b\x0b\x0c\x19\x12\x13\x0f\x14\x1d\x1a"
+    b"\x1f\x1e\x1d\x1a\x1c\x1c $.' \",#\x1c\x1c(7),01444\x1f'9=82<.342"
+    b"\xff\xc0\x00\x0b\x08\x00\x01\x00\x01\x01\x01\x11\x00"
+    b"\xff\xc4\x00\x1f\x00\x00\x01\x05\x01\x01\x01\x01\x01\x01\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b"
+    b"\xff\xda\x00\x08\x01\x01\x00\x00?\x00\xbf\x00\xff\xd9"
+)
+
+
 def test_gallery_upload_isolation_and_delete() -> None:
     # 1. User 1 uploads a progress photo
-    dummy_image = io.BytesIO(b"fake-image-bytes-jpeg-content")
+    dummy_image = io.BytesIO(VALID_JPEG_BYTES)
     upload_res = client.post(
         "/api/v1/gallery/upload",
         headers=USER_1_HEADERS,
@@ -29,7 +42,7 @@ def test_gallery_upload_isolation_and_delete() -> None:
     photo_id = photo_data["id"]
     assert photo_data["category"] == "skin"
     assert "mosaic_progress" in photo_data["cloudinary_public_id"]
-    assert "https://res.cloudinary.com" in photo_data["secure_url"]
+    assert ("https://res.cloudinary.com" in photo_data["secure_url"]) or ("/gallery/media/" in photo_data["secure_url"])
 
     # 2. User 1 can see photo in list
     list_res = client.get("/api/v1/gallery", headers=USER_1_HEADERS)

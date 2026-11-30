@@ -23,6 +23,8 @@ export interface ThemePalette {
     navigation: string;
     navigationText: string;
     navigationInactive: string;
+    tabActiveForeground: string;
+    tabInactiveForeground: string;
     shadow: string;
     success: string;
     warning: string;

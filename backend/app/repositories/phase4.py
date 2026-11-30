@@ -1,6 +1,7 @@
 """Repository for Phase 4: Progress Photos, Streaks & Milestones, Push Devices, Preferences."""
 
 from datetime import date, datetime, time, timezone
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from uuid import UUID, uuid4
 
@@ -51,6 +52,41 @@ class Phase4Repository:
                 data["secure_url"] = signed
         return ProgressPhotoResponse(**data)
 
+    def _seed_local_photos_if_any(self, user_id: UUID) -> None:
+        """Seed existing valid local progress photos from disk in development mode."""
+        if self.settings.is_production:
+            return
+        if user_id in self.progress_photos and len(self.progress_photos[user_id]) > 0:
+            return
+        local_dir = Path("uploads/progress_photos") / str(user_id)
+        if not local_dir.is_dir():
+            return
+        found: List[dict] = []
+        for file in local_dir.glob("*.jpg"):
+            if not file.is_file() or file.stat().st_size < 100:  # Skip corrupt/dummy files < 100 bytes
+                continue
+            name_parts = file.stem.split("_", 1)
+            cat = name_parts[0] if name_parts[0] in ("skin", "hair", "wellness", "overall") else "skin"
+            stat = file.stat()
+            taken_at = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+            photo_id = uuid4()
+            pub_id = f"mosaic_progress/{user_id}/{file.name}"
+            sec_url = f"{self.settings.API_V1_PREFIX}/gallery/media/{user_id}/{file.name}"
+            found.append({
+                "id": photo_id,
+                "user_id": user_id,
+                "cloudinary_public_id": pub_id,
+                "secure_url": sec_url,
+                "caption": f"Progress photo ({cat})",
+                "category": cat,
+                "notes": None,
+                "taken_at": taken_at,
+                "created_at": taken_at,
+                "updated_at": taken_at,
+            })
+        if found:
+            self.progress_photos[user_id] = sorted(found, key=lambda x: x["taken_at"], reverse=True)
+
     # --- Progress Photos ---
     def list_photos(self, user: UserContext, category: Optional[str] = None) -> ProgressPhotoListResponse:
         client = get_supabase_client()
@@ -67,6 +103,7 @@ class Phase4Repository:
                 if self.settings.is_production:
                     raise
 
+        self._seed_local_photos_if_any(user.user_id)
         user_photos = self.progress_photos.get(user.user_id, [])
         if category:
             filtered = [p for p in user_photos if p["category"] == category]

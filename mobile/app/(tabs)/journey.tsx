@@ -35,6 +35,47 @@ const CATEGORIES = [
   { id: 'overall', label: 'Overall' },
 ];
 
+function ProgressThumbnail({
+  photo,
+  onPress,
+  resolveUrl,
+}: {
+  photo: ProgressPhoto;
+  onPress: () => void;
+  resolveUrl: (url?: string) => string;
+}) {
+  const [hasError, setHasError] = useState(false);
+  const resolved = resolveUrl(photo.secure_url);
+
+  return (
+    <TouchableOpacity
+      style={styles.photoThumbWrapper}
+      onPress={onPress}
+      activeOpacity={0.8}
+    >
+      {!hasError && resolved ? (
+        <Image
+          source={{ uri: resolved }}
+          style={styles.photoThumb}
+          resizeMode="cover"
+          onError={() => setHasError(true)}
+        />
+      ) : (
+        <View style={styles.photoFallback}>
+          <AppText variant="caption" tone="secondary" style={{ textAlign: 'center', fontSize: 11 }}>
+            Image Unavailable
+          </AppText>
+        </View>
+      )}
+      <View style={styles.photoCategoryBadge}>
+        <AppText variant="caption" style={styles.photoCategoryText}>
+          {photo.category}
+        </AppText>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 export default function JourneyTabScreen() {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [photos, setPhotos] = useState<ProgressPhoto[]>([]);
@@ -341,19 +382,12 @@ export default function JourneyTabScreen() {
         ) : (
           <View style={styles.photoGrid}>
             {photos.map((photo) => (
-              <TouchableOpacity
+              <ProgressThumbnail
                 key={photo.id}
-                style={styles.photoThumbWrapper}
+                photo={photo}
                 onPress={() => setActivePhoto(photo)}
-                activeOpacity={0.8}
-              >
-                <Image source={{ uri: resolvePhotoUrl(photo.secure_url) }} style={styles.photoThumb} />
-                <View style={styles.photoCategoryBadge}>
-                  <AppText variant="caption" style={styles.photoCategoryText}>
-                    {photo.category}
-                  </AppText>
-                </View>
-              </TouchableOpacity>
+                resolveUrl={resolvePhotoUrl}
+              />
             ))}
           </View>
         )}
@@ -612,8 +646,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   photoThumbWrapper: {
-    width: PHOTO_SIZE,
-    height: PHOTO_SIZE * 1.25,
+    width: Platform.OS === 'web' ? 180 : PHOTO_SIZE,
+    height: Platform.OS === 'web' ? 225 : PHOTO_SIZE * 1.25,
     borderRadius: 12,
     overflow: 'hidden',
     position: 'relative',
@@ -622,6 +656,14 @@ const styles = StyleSheet.create({
   photoThumb: {
     width: '100%',
     height: '100%',
+  },
+  photoFallback: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.xs,
+    backgroundColor: 'rgba(128, 128, 128, 0.15)',
   },
   photoCategoryBadge: {
     position: 'absolute',

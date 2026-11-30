@@ -22,6 +22,11 @@ test('all four palettes satisfy WCAG AA text contrast on background, surface, an
     assert.ok(surfaceTextRatio >= 4.5, `${palette.id} surfaceTextRatio too low: ${surfaceTextRatio.toFixed(2)}`);
     assert.ok(accentTextRatio >= 4.5, `${palette.id} accentTextRatio too low: ${accentTextRatio.toFixed(2)}`);
     assert.ok(navTextRatio >= 4.5, `${palette.id} navTextRatio too low: ${navTextRatio.toFixed(2)}`);
+
+    const tabActiveRatio = getContrastRatio(palette.colors.tabActiveForeground, palette.colors.navigation);
+    const tabInactiveRatio = getContrastRatio(palette.colors.tabInactiveForeground, palette.colors.navigation);
+    assert.ok(tabActiveRatio >= 4.5, `${palette.id} tabActiveRatio too low: ${tabActiveRatio.toFixed(2)}`);
+    assert.ok(tabInactiveRatio >= 3.0, `${palette.id} tabInactiveRatio too low: ${tabInactiveRatio.toFixed(2)}`);
   }
 
   const editorialRatio = getContrastRatio(
