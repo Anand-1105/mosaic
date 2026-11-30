@@ -19,6 +19,12 @@ from app.schemas.wellness_insights import WeeklyWellnessSummaryResponse
 from app.services.compatibility import check_products_compatibility
 from app.services.context_ai import get_context_mosi_service
 from app.services.routine_builder import build_intelligent_routine
+from app.services.routine_intelligence import (
+    IntelligentRoutineEvaluation,
+    RoutineEvaluateRequest,
+    get_routine_intelligence_service,
+)
+from app.services.unified_product import from_catalogue_product
 from app.services.wellness_insights import get_wellness_insights_service
 
 router = APIRouter(prefix="/intelligence", tags=["Phase 6 Routine Intelligence & Context AI"])
@@ -79,6 +85,44 @@ async def save_built_routine(
     )
 
     return core_repo.create_routine(user=user, payload=create_payload)
+
+
+@router.post("/routine/evaluate", response_model=IntelligentRoutineEvaluation, summary="Evaluate routine formulation sequence and detect clashes")
+async def evaluate_routine(
+    payload: RoutineEvaluateRequest,
+    user: UserContext = Depends(get_current_user),
+) -> IntelligentRoutineEvaluation:
+    """Evaluate routine products for sequence, duplicate actives, and formulation interactions."""
+    core_repo = get_core_repo()
+    routine_service = get_routine_intelligence_service()
+
+    product_ids = list(payload.product_ids)
+    category = payload.category or "morning"
+    title = payload.title or "Routine Evaluation"
+
+    # If routine_id supplied, fetch its items
+    if payload.routine_id:
+        existing_routine = core_repo.get_routine(payload.routine_id, user=user)
+        if existing_routine:
+            category = existing_routine.category
+            title = existing_routine.title
+            if not product_ids:
+                product_ids = [item.product_id for item in existing_routine.items if item.product_id]
+
+    # Convert products to UnifiedProduct
+    unified_products = []
+    for pid in product_ids:
+        prod = core_repo.get_product(pid, user=user)
+        if prod:
+            unified_products.append(from_catalogue_product(prod))
+
+    return routine_service.evaluate_routine_plan(
+        user=user,
+        products=unified_products,
+        title=title,
+        category=category,
+        complexity=payload.complexity or "moderate",
+    )
 
 
 @router.post("/compatibility/check", response_model=CompatibilityCheckResponse, summary="Inspect product formulation compatibility")

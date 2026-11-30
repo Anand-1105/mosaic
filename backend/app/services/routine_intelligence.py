@@ -47,6 +47,16 @@ class EvaluatedRoutineItem(BaseModel):
     why_included: str
 
 
+class RoutineEvaluateRequest(BaseModel):
+    """Payload for evaluating an active or customized routine product sequence."""
+
+    routine_id: Optional[UUID] = None
+    product_ids: List[UUID] = Field(default_factory=list)
+    title: Optional[str] = "Routine Evaluation"
+    category: Optional[str] = "morning"
+    complexity: Optional[str] = "moderate"
+
+
 class IntelligentRoutineEvaluation(BaseModel):
     """Complete evaluation of a proposed or active routine plan."""
 

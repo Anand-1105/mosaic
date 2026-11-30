@@ -8,6 +8,7 @@ import type {
   ContextualChatResponse,
   ConversationalAssessmentResult,
   DiscoverSuitedResponse,
+  IntelligentRoutineEvaluation,
   MilestoneCheckResult,
   NotificationPreferences,
   ProductDetail,
@@ -21,6 +22,7 @@ import type {
   Routine,
   RoutineItem,
   RoutineSummaryStats,
+  RoutineUpdate,
   StreakSummary,
   UserProfile,
   WeeklyWellnessSummary,
@@ -523,7 +525,7 @@ export class ApiClient {
     );
   }
 
-  async updateRoutine(id: string, payload: Partial<Routine>): Promise<Routine> {
+  async updateRoutine(id: string, payload: RoutineUpdate): Promise<Routine> {
     return this.request<Routine>(
       `/routines/${id}`,
       {
@@ -912,6 +914,19 @@ export class ApiClient {
       {},
       { cacheKey: 'weekly_wellness_summary' }
     );
+  }
+
+  async evaluateRoutine(payload: {
+    routine_id?: string;
+    product_ids?: string[];
+    title?: string;
+    category?: string;
+    complexity?: string;
+  }): Promise<IntelligentRoutineEvaluation> {
+    return this.request<IntelligentRoutineEvaluation>('/intelligence/routine/evaluate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 
   async deleteScanHistoryItem(scanId: string): Promise<void> {

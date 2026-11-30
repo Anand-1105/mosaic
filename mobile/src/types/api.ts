@@ -64,6 +64,22 @@ export interface RoutineItem {
   order_index: number;
 }
 
+export interface RoutineUpdate {
+  title?: string;
+  category?: 'morning' | 'evening' | 'custom';
+  description?: string;
+  scheduled_time?: string;
+  scheduled_days?: number[];
+  is_active?: boolean;
+  items?: {
+    product_id?: string;
+    custom_item_name?: string;
+    custom_instructions?: string;
+    dosage?: string;
+    order_index?: number;
+  }[];
+}
+
 export interface Routine {
   id: string;
   user_id: string;
@@ -561,5 +577,37 @@ export interface WeeklyWellnessSummary {
   domain_coverage: DomainCoverageSummary[];
   insights: WellnessInsightCard[];
   non_causal_disclaimer: string;
+}
+
+export interface RoutineConflictReport {
+  has_clashes: boolean;
+  has_duplicate_actives: boolean;
+  clash_warnings: string[];
+  duplicate_active_warnings: string[];
+  avoidance_warnings: string[];
+  synergies: string[];
+  sequencing_recommendations: string[];
+}
+
+export interface EvaluatedRoutineItem {
+  order_index: number;
+  product_name: string;
+  brand_name: string;
+  origin: string;
+  category: string;
+  active_actives: string[];
+  dosage?: string | null;
+  step_instruction?: string | null;
+  why_included: string;
+}
+
+export interface IntelligentRoutineEvaluation {
+  title: string;
+  category: string;
+  complexity: string;
+  items: EvaluatedRoutineItem[];
+  conflict_report: RoutineConflictReport;
+  overall_safety_status: 'optimal' | 'caution' | 'requires_adjustment';
+  explanation: string;
 }
 
