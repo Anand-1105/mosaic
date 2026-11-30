@@ -69,6 +69,26 @@ export default function ProfileTabScreen() {
           ) : null}
         </Card>
 
+        {/* Purchase History & Orders Row */}
+        <Pressable
+          onPress={() => router.push('/orders' as never)}
+          accessibilityRole="button"
+          accessibilityLabel="Purchase history and reorder"
+        >
+          <Card style={styles.rowCard}>
+            <View style={styles.rowLeft}>
+              <Ionicons name="bag-check-outline" size={20} color={theme.colors.accent} />
+              <View>
+                <AppText variant="title">Purchase History & Orders</AppText>
+                <AppText variant="caption" tone="secondary">
+                  Recent deliveries, tracking & 1-tap reorders
+                </AppText>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+          </Card>
+        </Pressable>
+
         {/* Appearance Row */}
         <Pressable
           onPress={() => router.push('/settings/appearance' as never)}

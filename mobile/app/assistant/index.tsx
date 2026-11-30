@@ -20,6 +20,12 @@ import { Mosi } from '../../src/components/mosi';
 import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { useOnboarding } from '../../src/providers/OnboardingProvider';
 import { api } from '../../src/services/apiClient';
+import {
+  clearStoredChatHistory,
+  getStoredChatHistory,
+  INITIAL_WELCOME_MESSAGE,
+  saveStoredChatHistory,
+} from '../../src/services/chatStorage';
 import { Radii, Shadows, Spacing, Typography, useTheme } from '../../src/theme';
 import type {
   BuiltRoutinePlan,
@@ -45,14 +51,7 @@ export default function MosiAssistantModalScreen() {
   const { theme } = useTheme();
   const { state: onboardingState } = useOnboarding();
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-1',
-      role: 'assistant',
-      content: `Hello! I'm Mosi, your persistent Mosaic wellness companion. I understand your biological profile, routine consistency, and verified brand products. How can I guide you today?`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_WELCOME_MESSAGE]);
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [mosiState, setMosiState] = useState<'idle' | 'thinking' | 'responding' | 'listening'>('idle');
@@ -81,6 +80,13 @@ export default function MosiAssistantModalScreen() {
   const flatListRef = useRef<FlatList>(null);
 
   useEffect(() => {
+    // Load stored chat history from session storage
+    void getStoredChatHistory().then((stored) => {
+      if (stored && stored.length > 0) {
+        setMessages(stored);
+      }
+    });
+
     // Load products list for compatibility picker
     void api.getProducts().then((res) => {
       setAvailableProducts(Array.isArray(res) ? res : []);
@@ -98,7 +104,11 @@ export default function MosiAssistantModalScreen() {
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
-    setMessages((prev) => [...prev, userMsg]);
+    setMessages((prev) => {
+      const next = [...prev, userMsg];
+      void saveStoredChatHistory(next);
+      return next;
+    });
     setInputText('');
     setIsSending(true);
     setMosiState('thinking');
@@ -122,19 +132,27 @@ export default function MosiAssistantModalScreen() {
         suggested_followups: res.suggested_followups,
       };
 
-      setMessages((prev) => [...prev, assistantMsg]);
+      setMessages((prev) => {
+        const next = [...prev, assistantMsg];
+        void saveStoredChatHistory(next);
+        return next;
+      });
       setMosiState('idle');
     } catch {
       // Fallback
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `asst-err-${Date.now()}`,
-          role: 'assistant',
-          content: "I'm temporarily unable to reach our clinical knowledge base. Here is a verified principle: be consistent with your routine and patch test new actives.",
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
+      setMessages((prev) => {
+        const next: ChatMessage[] = [
+          ...prev,
+          {
+            id: `asst-err-${Date.now()}`,
+            role: 'assistant',
+            content: "I'm temporarily unable to reach our clinical knowledge base. Here is a verified principle: be consistent with your routine and patch test new actives.",
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ];
+        void saveStoredChatHistory(next);
+        return next;
+      });
       setMosiState('idle');
     } finally {
       setIsSending(false);
@@ -237,14 +255,16 @@ export default function MosiAssistantModalScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TouchableOpacity
               onPress={() => {
-                setMessages([
+                const refreshed: ChatMessage[] = [
                   {
                     id: `welcome-${Date.now()}`,
                     role: 'assistant',
                     content: `Hello! I'm Mosi, your persistent Mosaic wellness companion. Conversation refreshed. How can I guide your wellness rhythm today?`,
                     timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                   },
-                ]);
+                ];
+                setMessages(refreshed);
+                void clearStoredChatHistory();
               }}
               accessibilityLabel="Reset conversation"
               style={[styles.closeBtn, { backgroundColor: theme.colors.surfaceMuted }]}
