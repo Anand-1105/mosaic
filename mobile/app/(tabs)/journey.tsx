@@ -124,13 +124,22 @@ export default function JourneyTabScreen() {
       const formData = new FormData();
       const filename = pendingImageUri.split('/').pop() || 'progress.jpg';
       const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : 'image/jpeg';
+      const ext = match ? match[1].toLowerCase() : 'jpg';
+      const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
 
-      formData.append('file', {
-        uri: Platform.OS === 'ios' ? pendingImageUri.replace('file://', '') : pendingImageUri,
-        name: filename,
-        type,
-      } as any);
+      if (Platform.OS === 'web') {
+        // On web, fetch the blob from the object/data URL so browser FormData serializes a real File/Blob
+        const blobRes = await fetch(pendingImageUri);
+        const blob = await blobRes.blob();
+        formData.append('file', blob, filename);
+      } else {
+        // On native (iOS/Android), React Native's FormData polyfill requires an object with uri, name, and type
+        formData.append('file', {
+          uri: Platform.OS === 'ios' ? pendingImageUri.replace('file://', '') : pendingImageUri,
+          name: filename,
+          type: mimeType,
+        } as any);
+      }
 
       formData.append('category', photoCategory);
       if (photoCaption.trim()) formData.append('caption', photoCaption.trim());
