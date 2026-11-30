@@ -37,18 +37,24 @@ class ContextAwareMosiService:
         user: UserContext,
         req: ContextualChatRequest,
     ) -> Tuple[str, Dict[str, Any]]:
-        """Extract user traits, routines, recent scans, and streaks via UnifiedWellnessContext."""
+        """Extract user traits, routines, recent scans, and streaks via UnifiedWellnessContext with selective retrieval."""
         context = self.wellness_context_service.get_unified_context(user, include_recent_scans=True, max_recent_scans=3)
+
+        # Inspect latest user message to selectively attach context
+        latest_query = ""
+        if req.messages:
+            latest_query = req.messages[-1].content.lower()
 
         signals: Dict[str, Any] = {}
         context_parts: List[str] = [
             "--- AUTHENTICATED USER WELLNESS CONTEXT ---",
-            "Guardrail: You are Mosi, Mosaic's intelligent wellness companion.",
-            "Guardrail: Strictly distinguish between (1) Verified Mosaic catalogue facts, (2) User-provided statements, (3) OCR label text, and (4) AI cosmetic interpretation.",
-            "Guardrail: If the user asks for medical diagnosis, drug prescriptions, pregnancy suitability, or pediatric guidance without a guardian, politely refuse and recommend consulting a healthcare professional.",
+            "Personality: You are Mosi, Mosaic's intelligent, calm, and reassuring wellness companion.",
+            "Tone: Warm, conversational, concise, non-alarmist, and deeply helpful. Avoid generic robot apologies or boilerplate medical disclaimers.",
+            "Evidence Grounding: Strictly distinguish between (1) Verified Mosaic catalogue facts, (2) User-provided statements, (3) OCR label text, and (4) AI cosmetic interpretation.",
+            "Guardrail: If the user asks for clinical diagnoses, pharmaceutical prescriptions, pregnancy treatment, or pediatric drug advice, gently advise consulting a healthcare professional.",
         ]
 
-        # 1. Profile & Biological Traits
+        # 1. Profile & Biological Traits (Selectively prioritize if query relates to skin/hair/concerns or profile context requested)
         if req.include_profile_context:
             signals["skin_type"] = context.skin_type
             signals["scalp_type"] = context.scalp_type
@@ -64,8 +70,9 @@ class ContextAwareMosiService:
             if context.avoid_ingredients:
                 context_parts.append(f"Ingredients User Avoids: {', '.join(context.avoid_ingredients)}")
 
-        # 2. Routines & Streaks
-        if req.include_routines_context or req.include_progress_context:
+        # 2. Routines & Streaks (Include if routine-related keywords or requested)
+        is_routine_query = any(w in latest_query for w in ["routine", "morning", "evening", "streak", "step", "order", "sequence", "when"])
+        if req.include_routines_context or req.include_progress_context or is_routine_query:
             signals["current_streak"] = context.current_streak_days
             signals["active_routines_count"] = context.active_routines_count
 
@@ -76,8 +83,9 @@ class ContextAwareMosiService:
                 titles = [f"{r.title} ({r.category}, {r.item_count} items)" for r in context.active_routines]
                 context_parts.append(f"Active User Routines: {', '.join(titles)}")
 
-        # 3. Recent Universal Scans
-        if context.recent_scans:
+        # 3. Recent Universal Scans (Prioritize if query touches scans, labels, or ingredients)
+        is_scan_query = any(w in latest_query for w in ["scan", "scanned", "label", "ingredient", "external", "bottle"])
+        if context.recent_scans and (is_scan_query or not latest_query):
             scan_summaries = []
             for scan in context.recent_scans[:3]:
                 active_names = ", ".join(scan.get_active_ingredient_names()[:3]) or "No major actives"
@@ -101,10 +109,13 @@ class ContextAwareMosiService:
         # Prepare messages
         messages = [m.model_dump() for m in req.messages]
 
-        # Inject context text into latest user prompt or system prompt
+        # Inject context text into latest user prompt or system prompt with untrusted boundary tags
         if messages:
             last_content = messages[-1]["content"]
-            augmented_content = f"{context_text}\n\nUser Question: {last_content}"
+            augmented_content = (
+                f"{context_text}\n\n"
+                f"<untrusted_user_query>\n{last_content}\n</untrusted_user_query>"
+            )
             messages[-1]["content"] = augmented_content
 
         user_brands = req.brand_focus or ["man_matters", "be_bodywise", "little_joys"]
@@ -118,10 +129,24 @@ class ContextAwareMosiService:
                 referenced.append(p.title)
 
         suggested_actions = []
+        suggested_followups = []
         if "routine" in lower_ans:
             suggested_actions.append("Build my routine")
-        if "compatible" in lower_ans:
+            suggested_followups.append("How should I sequence my morning routine?")
+        if "compatible" in lower_ans or "clash" in lower_ans:
             suggested_actions.append("Check compatibility")
+            suggested_followups.append("Are my active serums compatible?")
+        if "scan" in lower_ans:
+            suggested_actions.append("Open scanner")
+            suggested_followups.append("Can I pair my scanned product with my routine?")
+
+        if not suggested_followups:
+            suggested_followups = [
+                "Does this match my stated skin type?",
+                "What ingredients should I pair with this?",
+                "Can you suggest a simple routine rhythm?",
+            ]
+
         suggested_actions.append("View recommendations")
 
         return ContextualChatResponse(
@@ -132,6 +157,7 @@ class ContextAwareMosiService:
             referenced_products=referenced,
             context_signals=signals,
             suggested_actions=suggested_actions,
+            suggested_followups=suggested_followups[:3],
         )
 
     def discover_products(

@@ -30,6 +30,7 @@ class ContextualChatResponse(BaseModel):
     referenced_products: List[str] = []
     context_signals: Dict[str, Any] = {}
     suggested_actions: List[str] = []
+    suggested_followups: List[str] = []
 
 
 # -----------------------------------------------------------------------------

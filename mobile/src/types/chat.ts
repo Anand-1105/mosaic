@@ -4,6 +4,7 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   referenced_products?: string[];
+  suggested_followups?: string[];
 }
 
 export interface ChatResponse {

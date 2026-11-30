@@ -119,6 +119,7 @@ export default function MosiAssistantModalScreen() {
         content: res.content,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         referenced_products: res.referenced_products,
+        suggested_followups: res.suggested_followups,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
@@ -233,12 +234,31 @@ export default function MosiAssistantModalScreen() {
               </AppText>
             </View>
           </View>
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={[styles.closeBtn, { backgroundColor: theme.colors.surfaceMuted }]}
-          >
-            <Ionicons name="close" size={20} color={theme.colors.textPrimary} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity
+              onPress={() => {
+                setMessages([
+                  {
+                    id: `welcome-${Date.now()}`,
+                    role: 'assistant',
+                    content: `Hello! I'm Mosi, your persistent Mosaic wellness companion. Conversation refreshed. How can I guide your wellness rhythm today?`,
+                    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                  },
+                ]);
+              }}
+              accessibilityLabel="Reset conversation"
+              style={[styles.closeBtn, { backgroundColor: theme.colors.surfaceMuted }]}
+            >
+              <Ionicons name="refresh-outline" size={18} color={theme.colors.textPrimary} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => router.back()}
+              accessibilityLabel="Close assistant"
+              style={[styles.closeBtn, { backgroundColor: theme.colors.surfaceMuted }]}
+            >
+              <Ionicons name="close" size={20} color={theme.colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Action Pills Bar */}
@@ -301,8 +321,9 @@ export default function MosiAssistantModalScreen() {
                   {item.referenced_products?.length ? (
                     <View style={styles.referencedContainer}>
                       {item.referenced_products.map((title: string) => (
-                        <View
+                        <TouchableOpacity
                           key={title}
+                          onPress={() => router.push('/(tabs)/discover' as never)}
                           style={[
                             styles.referencedBadge,
                             { backgroundColor: theme.colors.surfaceMuted },
@@ -312,7 +333,28 @@ export default function MosiAssistantModalScreen() {
                           <AppText variant="micro" tone="secondary">
                             {title}
                           </AppText>
-                        </View>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {/* Contextual Suggested Follow-ups */}
+                  {item.suggested_followups?.length ? (
+                    <View style={styles.followupsContainer}>
+                      {item.suggested_followups.map((followup: string) => (
+                        <TouchableOpacity
+                          key={followup}
+                          onPress={() => void handleSend(followup)}
+                          style={[
+                            styles.followupChip,
+                            { backgroundColor: theme.colors.surfaceElevated, borderColor: theme.colors.border },
+                          ]}
+                        >
+                          <Ionicons name="chatbubble-ellipses-outline" size={11} color={theme.colors.accent} />
+                          <AppText variant="micro" tone="secondary" style={{ flexShrink: 1 }}>
+                            {followup}
+                          </AppText>
+                        </TouchableOpacity>
                       ))}
                     </View>
                   ) : null}
@@ -773,6 +815,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: Radii.pill,
+  },
+  followupsContainer: {
+    marginTop: 8,
+    gap: 4,
+  },
+  followupChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   typingIndicatorRow: {
     flexDirection: 'row',

@@ -256,6 +256,7 @@ export interface ContextualChatResponse {
   referenced_products: string[];
   context_signals: Record<string, any>;
   suggested_actions: string[];
+  suggested_followups?: string[];
 }
 
 export interface BuiltRoutineItem {
