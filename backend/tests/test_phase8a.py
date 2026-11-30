@@ -399,7 +399,7 @@ def test_scan_history_save_isolation_and_delete(monkeypatch) -> None:
 # -----------------------------------------------------------------------------
 # 5. Live GroqCloud End-to-End Integration Check (Clearly Distinguished from Mocks)
 # -----------------------------------------------------------------------------
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_live_groq_universal_scanner_integration() -> None:
     """
     LIVE GROQCLOUD TEST (not mocked):
