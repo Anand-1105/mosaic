@@ -15,9 +15,11 @@ from app.schemas.phase6 import (
     ProductDiscoveryResponse,
     RoutineBuildRequest,
 )
+from app.schemas.wellness_insights import WeeklyWellnessSummaryResponse
 from app.services.compatibility import check_products_compatibility
 from app.services.context_ai import get_context_mosi_service
 from app.services.routine_builder import build_intelligent_routine
+from app.services.wellness_insights import get_wellness_insights_service
 
 router = APIRouter(prefix="/intelligence", tags=["Phase 6 Routine Intelligence & Context AI"])
 
@@ -96,3 +98,12 @@ async def conversational_discovery(
     """Search catalogue using natural queries and stated sensitivities."""
     service = get_context_mosi_service()
     return service.discover_products(user=user, query=payload.query, max_results=payload.max_results)
+
+
+@router.get("/summary/weekly", response_model=WeeklyWellnessSummaryResponse, summary="Retrieve weekly routine consistency and wellness insights")
+async def get_weekly_wellness_summary(
+    user: UserContext = Depends(get_current_user),
+) -> WeeklyWellnessSummaryResponse:
+    """Return 7-day consistency adherence rate, domain coverage, and non-causal wellness insights."""
+    service = get_wellness_insights_service()
+    return service.get_weekly_summary(user=user)

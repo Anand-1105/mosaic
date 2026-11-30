@@ -12,7 +12,6 @@ from uuid import UUID
 
 from app.core.config import get_settings
 from app.repositories.core import get_repository as get_core_repo
-from app.repositories.phase4 import get_phase4_repository
 from app.repositories.phase5 import get_phase5_repository
 from app.schemas.phase2 import UserContext
 from app.schemas.phase6 import (
@@ -23,6 +22,7 @@ from app.schemas.phase6 import (
     ProductDiscoveryResponse,
 )
 from app.services.ai import GroqRAGService
+from app.services.wellness_context import get_wellness_context_service
 
 
 class ContextAwareMosiService:
@@ -30,55 +30,59 @@ class ContextAwareMosiService:
 
     def __init__(self) -> None:
         self.settings = get_settings()
+        self.wellness_context_service = get_wellness_context_service()
 
     def assemble_user_context_signals(
         self,
         user: UserContext,
         req: ContextualChatRequest,
     ) -> Tuple[str, Dict[str, Any]]:
-        """Extract user traits, routines, and streaks to build an individualized system prompt segment."""
-        core_repo = get_core_repo()
-        phase4_repo = get_phase4_repository()
-        phase5_repo = get_phase5_repository()
+        """Extract user traits, routines, recent scans, and streaks via UnifiedWellnessContext."""
+        context = self.wellness_context_service.get_unified_context(user, include_recent_scans=True, max_recent_scans=3)
 
         signals: Dict[str, Any] = {}
-        context_parts: List[str] = ["--- AUTHENTICATED USER WELLNESS CONTEXT ---"]
+        context_parts: List[str] = [
+            "--- AUTHENTICATED USER WELLNESS CONTEXT ---",
+            "Guardrail: You are Mosi, Mosaic's intelligent wellness companion.",
+            "Guardrail: Strictly distinguish between (1) Verified Mosaic catalogue facts, (2) User-provided statements, (3) OCR label text, and (4) AI cosmetic interpretation.",
+            "Guardrail: If the user asks for medical diagnosis, drug prescriptions, pregnancy suitability, or pediatric guidance without a guardian, politely refuse and recommend consulting a healthcare professional.",
+        ]
 
         # 1. Profile & Biological Traits
         if req.include_profile_context:
-            prof = phase5_repo.get_or_create_wellness_profile(user)
-            pref = phase5_repo.get_product_preferences(user)
+            signals["skin_type"] = context.skin_type
+            signals["scalp_type"] = context.scalp_type
+            signals["stated_concerns"] = context.stated_concerns
+            signals["avoid_ingredients"] = context.avoid_ingredients
 
-            skin_type = prof.user_confirmed_classifications.get("skin_type") or prof.characteristics.get("skin_type")
-            scalp_type = prof.user_confirmed_classifications.get("scalp_type") or prof.characteristics.get("scalp_type")
-
-            signals["skin_type"] = skin_type
-            signals["scalp_type"] = scalp_type
-            signals["stated_concerns"] = prof.stated_concerns
-            signals["avoid_ingredients"] = pref.avoid_ingredients
-
-            if prof.stated_concerns:
-                context_parts.append(f"Stated User Concerns: {', '.join(prof.stated_concerns)}")
-            if skin_type:
-                context_parts.append(f"User Skin Type: {skin_type}")
-            if scalp_type:
-                context_parts.append(f"User Scalp Type: {scalp_type}")
-            if pref.avoid_ingredients:
-                context_parts.append(f"Ingredients User Avoids: {', '.join(pref.avoid_ingredients)}")
+            if context.stated_concerns:
+                context_parts.append(f"Stated User Concerns: {', '.join(context.stated_concerns)}")
+            if context.skin_type:
+                context_parts.append(f"User Skin Type: {context.skin_type}")
+            if context.scalp_type:
+                context_parts.append(f"User Scalp Type: {context.scalp_type}")
+            if context.avoid_ingredients:
+                context_parts.append(f"Ingredients User Avoids: {', '.join(context.avoid_ingredients)}")
 
         # 2. Routines & Streaks
         if req.include_routines_context or req.include_progress_context:
-            streak_sum = phase4_repo.get_streak_summary(user)
-            signals["current_streak"] = streak_sum.current_streak
-            signals["active_routines_count"] = streak_sum.active_routines_count
+            signals["current_streak"] = context.current_streak_days
+            signals["active_routines_count"] = context.active_routines_count
 
-            context_parts.append(f"Routine Consistency Streak: {streak_sum.current_streak} consecutive days.")
-            context_parts.append(f"Active Routines Count: {streak_sum.active_routines_count}")
+            context_parts.append(f"Routine Consistency Streak: {context.current_streak_days} consecutive days.")
+            context_parts.append(f"Active Routines Count: {context.active_routines_count}")
 
-            user_routines = core_repo.list_routines(user)
-            if user_routines:
-                titles = [f"{r.title} ({r.category})" for r in user_routines if r.is_active]
+            if context.active_routines:
+                titles = [f"{r.title} ({r.category}, {r.item_count} items)" for r in context.active_routines]
                 context_parts.append(f"Active User Routines: {', '.join(titles)}")
+
+        # 3. Recent Universal Scans
+        if context.recent_scans:
+            scan_summaries = []
+            for scan in context.recent_scans[:3]:
+                active_names = ", ".join(scan.get_active_ingredient_names()[:3]) or "No major actives"
+                scan_summaries.append(f"{scan.product_name} by {scan.brand_name} ({scan.origin}, Actives: {active_names})")
+            context_parts.append(f"Recently Scanned Products: {'; '.join(scan_summaries)}")
 
         context_parts.append("--- END USER CONTEXT ---")
         return "\n".join(context_parts), signals
