@@ -46,6 +46,8 @@ export default function JourneyTabScreen() {
 
   // Selected photo for detail view
   const [activePhoto, setActivePhoto] = useState<ProgressPhoto | null>(null);
+  const [photoToDelete, setPhotoToDelete] = useState<ProgressPhoto | null>(null);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   // Upload modal state
   const [uploadModalVisible, setUploadModalVisible] = useState<boolean>(false);
@@ -170,42 +172,30 @@ export default function JourneyTabScreen() {
   };
 
   const handleDeletePhoto = (photo: ProgressPhoto) => {
-    const executeDelete = async () => {
-      try {
-        await api.deleteProgressPhoto(photo.id);
-        setActivePhoto(null);
-        await loadData();
-      } catch (err: any) {
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          window.alert(err?.message || 'Could not delete photo');
-        } else {
-          Alert.alert('Error', err?.message || 'Could not delete photo');
-        }
-      }
-    };
+    // Open custom in-app confirmation dialog
+    setPhotoToDelete(photo);
+  };
 
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const confirmed = window.confirm(
-        'Are you sure you want to permanently delete this photo? This will remove it from both your private gallery and storage.'
-      );
-      if (confirmed) {
-        void executeDelete();
-      }
-      return;
+  const confirmDeletePhoto = async () => {
+    if (!photoToDelete || isDeleting) return;
+    const targetId = photoToDelete.id;
+    setIsDeleting(true);
+
+    // Optimistic UI update: remove photo from state immediately
+    setPhotos((prev) => prev.filter((p) => p.id !== targetId));
+    setActivePhoto(null);
+    setPhotoToDelete(null);
+
+    try {
+      await api.deleteProgressPhoto(targetId);
+      await loadData();
+    } catch (err: any) {
+      // Rollback on failure
+      await loadData();
+      Alert.alert('Error', err?.message || 'Could not delete photo');
+    } finally {
+      setIsDeleting(false);
     }
-
-    Alert.alert(
-      'Delete Progress Photo',
-      'Are you sure you want to permanently delete this photo? This will remove it from both your private gallery and cloud storage.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => void executeDelete(),
-        },
-      ]
-    );
   };
 
   return (
@@ -414,6 +404,43 @@ export default function JourneyTabScreen() {
                 </View>
               </View>
             </View>
+          </View>
+        </Modal>
+      )}
+
+      {/* Custom Delete Confirmation Modal */}
+      {photoToDelete && (
+        <Modal
+          visible={true}
+          transparent
+          animationType="fade"
+          onRequestClose={() => (!isDeleting ? setPhotoToDelete(null) : undefined)}
+        >
+          <View style={styles.detailOverlay}>
+            <Card style={styles.confirmDeleteCard} elevated>
+              <AppText variant="h3">Delete Progress Photo?</AppText>
+              <AppText variant="body" tone="secondary">
+                Are you sure you want to permanently delete this photo? This will remove it from both your private gallery and storage.
+              </AppText>
+              <View style={styles.confirmDeleteActions}>
+                <View style={{ width: 110 }}>
+                  <Button
+                    label="Cancel"
+                    variant="ghost"
+                    disabled={isDeleting}
+                    onPress={() => setPhotoToDelete(null)}
+                  />
+                </View>
+                <View style={{ width: 120 }}>
+                  <Button
+                    label="Delete"
+                    variant="primary"
+                    loading={isDeleting}
+                    onPress={() => void confirmDeletePhoto()}
+                  />
+                </View>
+              </View>
+            </Card>
           </View>
         </Modal>
       )}
@@ -689,5 +716,19 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     gap: Spacing.sm,
     marginTop: Spacing.xs,
+  },
+  confirmDeleteCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 20,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    backgroundColor: '#1E1E1E',
+  },
+  confirmDeleteActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
   },
 });

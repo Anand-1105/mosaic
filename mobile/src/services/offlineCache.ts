@@ -40,6 +40,14 @@ export async function getCachedData<T>(key: string): Promise<CachedEntry<T> | nu
   }
 }
 
+export async function removeCachedData(key: string): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(`${CACHE_PREFIX}${key}`);
+  } catch {
+    // Ignore removal errors
+  }
+}
+
 export async function clearAllCachedData(): Promise<void> {
   try {
     const allKeys = await AsyncStorage.getAllKeys();

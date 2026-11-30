@@ -35,6 +35,7 @@ import {
   enqueueIdempotentRoutineLog,
   getCachedData,
   getQueuedRoutineLogs,
+  removeCachedData,
   saveCachedData,
   setQueuedRoutineLogs,
 } from './offlineCache';
@@ -648,11 +649,15 @@ export class ApiClient {
   }
 
   async deleteProgressPhoto(photoId: string): Promise<void> {
-    return this.request<void>(
+    await this.request<void>(
       `/gallery/${photoId}`,
       { method: 'DELETE' },
       { mutationLockKey: `del_photo:${photoId}` }
     );
+    // Invalidate cached gallery lists across categories so fresh data loads immediately
+    for (const cat of ['all', 'skin', 'hair', 'wellness', 'overall']) {
+      void removeCachedData(`gallery_${cat}`);
+    }
   }
 
   async getStreakSummary(): Promise<StreakSummary> {
