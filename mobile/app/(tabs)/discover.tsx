@@ -9,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   TextInput,
+  TouchableOpacity,
   View,
 } from 'react-native';
 
@@ -16,17 +17,31 @@ import { Mosi } from '../../src/components/mosi';
 import { AppText, Button, Card, ScreenContainer } from '../../src/components/ui';
 import { api } from '../../src/services/apiClient';
 import { Radii, Spacing, Typography, useTheme } from '../../src/theme';
-import type { Brand, DiscoverSuitedResponse, SuitedProductItem } from '../../src/types/api';
+import type {
+  Brand,
+  DiscoverSuitedResponse,
+  ScanHistoryItem,
+  SuitedProductItem,
+} from '../../src/types/api';
 
-const CATEGORIES = ['All', 'Hair Care', 'Skin & Glow', 'Daily Nutrition', 'Kids Nutrition'];
+const MAIN_CATEGORIES = ['All', 'Skincare', 'Haircare', 'Nutrition'];
+const SUBCATEGORIES: Record<string, string[]> = {
+  All: ['All Types', 'Serums', 'Cleansers', 'Moisturisers', 'Oils & Tonics', 'Gummies & Mixes'],
+  Skincare: ['All Skincare', 'Serums', 'Cleansers', 'Moisturisers', 'Sunscreens'],
+  Haircare: ['All Haircare', 'Hair Serums', 'Shampoos', 'Oils & Tonics', 'Scalp Care'],
+  Nutrition: ['All Nutrition', 'Gummies', 'Daily Powders', 'Effervescent Tabs'],
+};
 
 export default function DiscoverTabScreen() {
   const { theme } = useTheme();
 
+  const [sourceTab, setSourceTab] = useState<'catalogue' | 'scans'>('catalogue');
   const [brands, setBrands] = useState<Brand[]>([]);
   const [suitedData, setSuitedData] = useState<DiscoverSuitedResponse | null>(null);
+  const [recentScans, setRecentScans] = useState<ScanHistoryItem[]>([]);
   const [selectedBrand, setSelectedBrand] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('All Types');
   const [searchQuery, setSearchQuery] = useState('');
   const [showSavedOnly, setShowSavedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -34,12 +49,17 @@ export default function DiscoverTabScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isCachedView, setIsCachedView] = useState(false);
 
-  // Load brands once on mount (prevents redundant API calls on search keystrokes)
   useEffect(() => {
     let active = true;
-    void api.getBrands().then((data) => {
-      if (active) setBrands(data);
-    }).catch(() => {});
+    void Promise.all([
+      api.getBrands().catch(() => []),
+      api.getScanHistory().catch(() => ({ items: [], total: 0 })),
+    ]).then(([brandsData, scansData]) => {
+      if (active) {
+        setBrands(brandsData);
+        setRecentScans(scansData.items);
+      }
+    });
     return () => {
       active = false;
     };
@@ -48,10 +68,16 @@ export default function DiscoverTabScreen() {
   const fetchCatalogue = useCallback(async () => {
     try {
       setErrorMessage(null);
+      const catFilter = selectedCategory !== 'All' ? selectedCategory.toLowerCase() : undefined;
+      const subFilter =
+        selectedSubcategory && !selectedSubcategory.startsWith('All')
+          ? selectedSubcategory.toLowerCase()
+          : undefined;
+
       const suitedRes = await api.getDiscoverSuited({
         brand_id: selectedBrand || undefined,
-        category: selectedCategory !== 'All' ? selectedCategory : undefined,
-        search: searchQuery.trim() || undefined,
+        category: catFilter,
+        search: (searchQuery.trim() || subFilter) || undefined,
         saved_only: showSavedOnly,
       });
       setSuitedData(suitedRes);
@@ -62,7 +88,7 @@ export default function DiscoverTabScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedBrand, selectedCategory, searchQuery, showSavedOnly]);
+  }, [selectedBrand, selectedCategory, selectedSubcategory, searchQuery, showSavedOnly]);
 
   useEffect(() => {
     setLoading(true);
@@ -74,7 +100,10 @@ export default function DiscoverTabScreen() {
 
   const onRefresh = () => {
     setRefreshing(true);
-    void fetchCatalogue();
+    void Promise.all([
+      fetchCatalogue(),
+      api.getScanHistory().then((res) => setRecentScans(res.items)).catch(() => {}),
+    ]);
   };
 
   const handleToggleSave = async (id: string) => {
@@ -93,42 +122,124 @@ export default function DiscoverTabScreen() {
         };
       });
     } catch {
-      // handle error
+      // error handled silently
     }
+  };
+
+  const handleClearAllFilters = () => {
+    setSelectedBrand(null);
+    setSelectedCategory('All');
+    setSelectedSubcategory('All Types');
+    setSearchQuery('');
+    setShowSavedOnly(false);
   };
 
   const bestSuited = suitedData?.best_suited || [];
   const otherProducts = suitedData?.other_products || [];
-  const hasAssessment = suitedData?.has_assessment ?? false;
-  const isComplete = suitedData?.is_assessment_complete ?? false;
+  const hasActiveFilters = Boolean(
+    selectedBrand || selectedCategory !== 'All' || searchQuery.trim() || showSavedOnly || !selectedSubcategory.startsWith('All')
+  );
 
   return (
     <ScreenContainer mode="themed" padded={false}>
+      {/* Top Header */}
       <View style={styles.topHeader}>
         <View style={styles.titleRow}>
           <View>
             <AppText variant="caption" tone="secondary">
-              Verified Catalogue & Intelligence
+              Product Intelligence & Formulations
             </AppText>
             <AppText variant="h1">Discover</AppText>
           </View>
+          <View style={styles.headerActionRow}>
+            {hasActiveFilters ? (
+              <Pressable onPress={handleClearAllFilters} hitSlop={8} style={styles.clearBtn}>
+                <AppText variant="micro" tone="accent" style={{ fontWeight: '600' }}>
+                  Reset Filters
+                </AppText>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => setShowSavedOnly((prev) => !prev)}
+              accessibilityRole="button"
+              accessibilityLabel={showSavedOnly ? 'Show all products' : 'Show saved products'}
+              style={[
+                styles.savedFilterBtn,
+                {
+                  backgroundColor: showSavedOnly ? theme.colors.accent : theme.colors.surfaceMuted,
+                  borderColor: theme.colors.border,
+                },
+              ]}
+            >
+              <Ionicons
+                name={showSavedOnly ? 'bookmark' : 'bookmark-outline'}
+                size={18}
+                color={showSavedOnly ? theme.colors.onAccent : theme.colors.textPrimary}
+              />
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Source Segregation Segmented Tabs */}
+        <View style={[styles.sourceSegmentRow, { backgroundColor: theme.colors.surfaceMuted }]}>
           <Pressable
-            onPress={() => setShowSavedOnly((prev) => !prev)}
-            accessibilityRole="button"
-            accessibilityLabel={showSavedOnly ? 'Show all products' : 'Show saved products'}
+            onPress={() => setSourceTab('catalogue')}
             style={[
-              styles.savedFilterBtn,
-              {
-                backgroundColor: showSavedOnly ? theme.colors.accent : theme.colors.surfaceMuted,
-                borderColor: theme.colors.border,
+              styles.sourceSegmentBtn,
+              sourceTab === 'catalogue' && {
+                backgroundColor: theme.colors.surface,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.1,
+                shadowRadius: 2,
+                elevation: 2,
               },
             ]}
           >
             <Ionicons
-              name={showSavedOnly ? 'bookmark' : 'bookmark-outline'}
-              size={18}
-              color={showSavedOnly ? theme.colors.onAccent : theme.colors.textPrimary}
+              name="shield-checkmark"
+              size={13}
+              color={sourceTab === 'catalogue' ? theme.colors.accent : theme.colors.textMuted}
             />
+            <AppText
+              variant="caption"
+              style={{
+                fontWeight: sourceTab === 'catalogue' ? '700' : '500',
+                color: sourceTab === 'catalogue' ? theme.colors.textPrimary : theme.colors.textMuted,
+              }}
+            >
+              Verified Mosaic Catalogue
+            </AppText>
+          </Pressable>
+
+          <Pressable
+            onPress={() => setSourceTab('scans')}
+            style={[
+              styles.sourceSegmentBtn,
+              sourceTab === 'scans' && {
+                backgroundColor: theme.colors.surface,
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 1 },
+                shadowOpacity: 0.1,
+                shadowRadius: 2,
+                elevation: 2,
+              },
+            ]}
+          >
+            <Ionicons
+              name="scan-outline"
+              size={13}
+              color={sourceTab === 'scans' ? theme.colors.accent : theme.colors.textMuted}
+            />
+            <AppText
+              variant="caption"
+              style={{
+                fontWeight: sourceTab === 'scans' ? '700' : '500',
+                color: sourceTab === 'scans' ? theme.colors.textPrimary : theme.colors.textMuted,
+              }}
+            >
+              Saved External Scans ({recentScans.length})
+            </AppText>
           </Pressable>
         </View>
 
@@ -143,7 +254,7 @@ export default function DiscoverTabScreen() {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search ingredients, actives, or concerns..."
+            placeholder="Search ingredients (e.g. Niacinamide, Redensyl, Zinc)..."
             placeholderTextColor={theme.colors.textMuted}
             style={[styles.searchInput, { color: theme.colors.textPrimary }]}
             returnKeyType="search"
@@ -208,12 +319,15 @@ export default function DiscoverTabScreen() {
 
         {/* Category Carousel Pills */}
         <View style={styles.categoryRow}>
-          {CATEGORIES.map((cat) => {
+          {MAIN_CATEGORIES.map((cat) => {
             const active = selectedCategory === cat;
             return (
               <Pressable
                 key={cat}
-                onPress={() => setSelectedCategory(cat)}
+                onPress={() => {
+                  setSelectedCategory(cat);
+                  setSelectedSubcategory(SUBCATEGORIES[cat]?.[0] || 'All Types');
+                }}
                 style={[
                   styles.catPill,
                   {
@@ -225,7 +339,7 @@ export default function DiscoverTabScreen() {
                 <AppText
                   variant="caption"
                   tone={active ? 'primary' : 'muted'}
-                  style={{ fontWeight: active ? '600' : '400' }}
+                  style={{ fontWeight: active ? '700' : '400' }}
                 >
                   {cat}
                 </AppText>
@@ -233,6 +347,38 @@ export default function DiscoverTabScreen() {
             );
           })}
         </View>
+
+        {/* Subcategory Chips Row */}
+        {SUBCATEGORIES[selectedCategory] ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.subcatScroll}>
+            {SUBCATEGORIES[selectedCategory].map((sub) => {
+              const isSelected = selectedSubcategory === sub;
+              return (
+                <Pressable
+                  key={sub}
+                  onPress={() => setSelectedSubcategory(sub)}
+                  style={[
+                    styles.subcatChip,
+                    {
+                      backgroundColor: isSelected ? theme.colors.accentSoft : theme.colors.surfaceMuted,
+                      borderColor: isSelected ? theme.colors.accent : theme.colors.border,
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="micro"
+                    style={{
+                      fontWeight: isSelected ? '700' : '500',
+                      color: isSelected ? theme.colors.textPrimary : theme.colors.textSecondary,
+                    }}
+                  >
+                    {sub}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        ) : null}
       </View>
 
       {/* Main Content Area */}
@@ -244,29 +390,98 @@ export default function DiscoverTabScreen() {
         </View>
       ) : null}
 
-      {loading ? (
+      {/* VIEW A: SAVED EXTERNAL SCANS */}
+      {sourceTab === 'scans' ? (
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        >
+          <View style={styles.sectionHeader}>
+            <View>
+              <AppText variant="h2">Saved External Scans</AppText>
+              <AppText variant="caption" tone="secondary">
+                Labels analyzed with Universal AI Scanner (OCR claims, not catalogue inventory)
+              </AppText>
+            </View>
+            <Button
+              label="New Scan"
+              variant="secondary"
+              onPress={() => router.push('/(tabs)/scan' as never)}
+            />
+          </View>
+
+          {recentScans.length === 0 ? (
+            <Card elevated style={styles.emptyCard}>
+              <Ionicons name="scan-circle-outline" size={36} color={theme.colors.textMuted} />
+              <AppText variant="title">No Scanned Products Saved</AppText>
+              <AppText variant="caption" tone="secondary" style={{ textAlign: 'center' }}>
+                Use the camera to scan external skincare, haircare, or nutrition bottles to inspect ingredients.
+              </AppText>
+              <Button label="Open Scanner" onPress={() => router.push('/(tabs)/scan' as never)} />
+            </Card>
+          ) : (
+            <View style={styles.scansList}>
+              {recentScans.map((item) => (
+                <Card key={item.id} elevated style={styles.scanCard}>
+                  <View style={styles.cardTopRow}>
+                    <View style={[styles.badge, { backgroundColor: '#FFFBEB', borderColor: '#D97706', borderWidth: 1 }]}>
+                      <Ionicons name="scan-outline" size={11} color="#D97706" />
+                      <AppText variant="micro" style={{ color: '#92400E', fontWeight: '700' }}>
+                        EXTERNAL SCAN · {item.category.toUpperCase()}
+                      </AppText>
+                    </View>
+                    <AppText variant="micro" tone="muted">
+                      {new Date(item.scan_timestamp).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                    </AppText>
+                  </View>
+
+                  <AppText variant="title" style={{ marginTop: 4 }}>
+                    {item.product_name || 'Scanned Label'}
+                  </AppText>
+                  <AppText variant="caption" tone="secondary">
+                    {item.brand_name || 'External Manufacturer'}
+                    {item.subcategory ? ` · ${item.subcategory}` : ''}
+                  </AppText>
+
+                  {/* Compatibility Snippet if available */}
+                  {item.compatibility_result?.explanation ? (
+                    <View style={[styles.reasonBox, { backgroundColor: theme.colors.surfaceMuted, marginTop: Spacing.xs }]}>
+                      <AppText variant="caption" tone="primary" numberOfLines={2}>
+                        {item.compatibility_result.explanation}
+                      </AppText>
+                    </View>
+                  ) : null}
+
+                  <View style={[styles.cardFooter, { marginTop: Spacing.xs }]}>
+                    <Button
+                      label="Inspect in Scanner"
+                      variant="secondary"
+                      onPress={() => router.push('/(tabs)/scan' as never)}
+                      style={{ alignSelf: 'flex-start' }}
+                    />
+                  </View>
+                </Card>
+              ))}
+            </View>
+          )}
+        </ScrollView>
+      ) : loading ? (
         <View style={styles.loadingState}>
           <ActivityIndicator color={theme.colors.accent} size="large" />
           <AppText variant="caption" tone="secondary">
-            Matching verified catalogue with your profile...
+            Ranking verified catalogue items based on your assessment...
           </AppText>
         </View>
-      ) : errorMessage && bestSuited.length === 0 && otherProducts.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Mosi state="confused" size="md" variant="themed" />
-          <AppText variant="title">Could not load catalogue</AppText>
+      ) : errorMessage ? (
+        <View style={styles.errorState}>
+          <AppText variant="title" style={{ color: theme.colors.error }}>
+            Catalogue Unavailable
+          </AppText>
           <AppText variant="caption" tone="secondary" style={{ textAlign: 'center' }}>
             {errorMessage}
           </AppText>
-          <Button label="Retry" variant="secondary" onPress={onRefresh} />
-        </View>
-      ) : bestSuited.length === 0 && otherProducts.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Mosi state="thinking" size="md" variant="themed" />
-          <AppText variant="title">No products match this filter</AppText>
-          <AppText variant="caption" tone="secondary">
-            Try adjusting your search terms or clearing the brand filter.
-          </AppText>
+          <Button label="Retry" variant="secondary" onPress={onRefresh} style={{ marginTop: Spacing.sm }} />
         </View>
       ) : (
         <ScrollView
@@ -274,80 +489,97 @@ export default function DiscoverTabScreen() {
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
-          {/* SECTION 1: BEST SUITED FOR YOU */}
-          <View style={styles.sectionHeader}>
-            <View style={styles.sectionTitleRow}>
-              <Ionicons name="sparkles" size={18} color={theme.colors.accent} />
-              <AppText variant="title" style={{ fontWeight: '700' }}>
-                Best suited for you
-              </AppText>
+          {/* 1. MOSI-ASSISTED DISCOVERY CALLOUT */}
+          <Card elevated style={styles.mosiDiscoveryCard}>
+            <View style={styles.mosiRow}>
+              <Mosi state="greeting" size="sm" variant="themed" />
+              <View style={{ flex: 1, gap: 2 }}>
+                <AppText variant="title" style={{ fontWeight: '700' }}>
+                  Ask Mosi about Ingredients
+                </AppText>
+                <AppText variant="caption" tone="secondary">
+                  Looking for something specific? Ask Mosi to compare products or verify compatibility with your routine.
+                </AppText>
+              </View>
             </View>
-            <AppText variant="caption" tone="secondary">
-              {hasAssessment
-                ? isComplete
-                  ? 'Ranked using your verified diagnostic assessment and routine compatibility.'
-                  : 'Qualified recommendations based on your preliminary answers.'
-                : 'Complete Mosi’s assessment to unlock personalized recommendations.'}
-            </AppText>
-          </View>
+            <View style={styles.mosiPromptsRow}>
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({
+                    pathname: '/assistant',
+                    params: { initialQuery: 'What ingredients should I look for to support my skin barrier?' },
+                  } as never)
+                }
+                style={[styles.mosiPromptChip, { backgroundColor: theme.colors.surfaceMuted }]}
+              >
+                <AppText variant="micro" style={{ fontWeight: '600' }}>What actives match my profile?</AppText>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({
+                    pathname: '/assistant',
+                    params: { initialQuery: 'Find a morning serum that pairs safely with my routine.' },
+                  } as never)
+                }
+                style={[styles.mosiPromptChip, { backgroundColor: theme.colors.surfaceMuted }]}
+              >
+                <AppText variant="micro" style={{ fontWeight: '600' }}>Find routine-compatible serum</AppText>
+              </TouchableOpacity>
+            </View>
+          </Card>
 
-          {!hasAssessment ? (
-            <Card elevated style={styles.assessmentPromptCard}>
-              <View style={styles.promptContent}>
-                <Mosi state="greeting" size="sm" variant="themed" />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <AppText variant="body" style={{ fontWeight: '600' }}>
-                    Personalize Your Recommendations
-                  </AppText>
+          {/* 2. BEST SUITED FOR YOU SECTION */}
+          {bestSuited.length > 0 ? (
+            <View style={styles.sectionWrap}>
+              <View style={styles.sectionHeader}>
+                <View>
+                  <AppText variant="h2">Best suited for you</AppText>
                   <AppText variant="caption" tone="secondary">
-                    Answer 3 quick questions about your skin, scalp, and wellness routine so Mosi can rank products deterministically.
+                    Ranked by primary concern, biological profile & brand preference
                   </AppText>
                 </View>
               </View>
-              <Button
-                label="Start Mosi Assessment"
-                variant="primary"
-                onPress={() => router.push('/(onboarding)/personalisation' as never)}
-              />
-            </Card>
-          ) : bestSuited.length === 0 ? (
-            <Card elevated style={styles.noBestSuitedCard}>
-              <AppText variant="caption" tone="secondary">
-                No high-match products for this filter view. Check Explore Other Products below or broaden your filters.
-              </AppText>
-            </Card>
-          ) : (
-            <View style={styles.suitedGrid}>
-              {bestSuited.map((item) => (
-                <ProductCardItem
-                  key={`best-${item.product_id}`}
-                  item={item}
-                  isBestSuited
-                  onPress={() => router.push(`/product/${item.product_id}` as never)}
-                  onToggleSave={() => void handleToggleSave(item.product_id)}
-                />
-              ))}
-            </View>
-          )}
 
-          {/* SECTION 2: EXPLORE OTHER PRODUCTS */}
-          <View style={[styles.sectionHeader, { marginTop: Spacing.xl }]}>
-            <View style={styles.sectionTitleRow}>
-              <Ionicons name="grid-outline" size={18} color={theme.colors.textPrimary} />
-              <AppText variant="title" style={{ fontWeight: '700' }}>
-                Explore other products
+              <FlatList
+                horizontal
+                data={bestSuited}
+                keyExtractor={(item) => `best-${item.product_id}`}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizontalList}
+                renderItem={({ item }) => (
+                  <View style={styles.horizontalCardWrap}>
+                    <ProductCardItem
+                      item={item}
+                      isBestSuited={true}
+                      onPress={() => router.push(`/product/${item.product_id}` as never)}
+                      onToggleSave={() => void handleToggleSave(item.product_id)}
+                    />
+                  </View>
+                )}
+              />
+            </View>
+          ) : null}
+
+          {/* 3. BROWSE ALL CATALOGUE PRODUCTS */}
+          <View style={styles.sectionHeader}>
+            <View>
+              <AppText variant="h2">
+                {bestSuited.length > 0 ? 'Explore Catalogue' : 'All Verified Products'}
+              </AppText>
+              <AppText variant="caption" tone="secondary">
+                {otherProducts.length} verified formulation{otherProducts.length === 1 ? '' : 's'}
               </AppText>
             </View>
-            <AppText variant="caption" tone="secondary">
-              Verified formulations from across the Mosaic SmartCare catalogue.
-            </AppText>
           </View>
 
-          {otherProducts.length === 0 ? (
-            <View style={{ paddingVertical: Spacing.md }}>
-              <AppText variant="caption" tone="muted">
-                All matching products are displayed in your personalized section above.
+          {otherProducts.length === 0 && bestSuited.length === 0 ? (
+            <View style={styles.emptyCatalogue}>
+              <Mosi state="thinking" size="md" variant="themed" />
+              <AppText variant="title">No matching formulations</AppText>
+              <AppText variant="caption" tone="secondary" style={{ textAlign: 'center' }}>
+                Try adjusting your active filters or clear search terms to see the full range of Mosaic products.
               </AppText>
+              <Button label="Clear All Filters" variant="secondary" onPress={handleClearAllFilters} />
             </View>
           ) : (
             <View style={styles.otherGrid}>
@@ -418,7 +650,7 @@ function ProductCardItem({ item, isBestSuited, onPress, onToggleSave }: ProductC
           </View>
         ) : null}
 
-        <AppText variant="title" style={{ marginTop: 2 }}>
+        <AppText variant="title" style={{ marginTop: 2, fontSize: 16 }}>
           {item.title}
         </AppText>
 
@@ -448,10 +680,9 @@ function ProductCardItem({ item, isBestSuited, onPress, onToggleSave }: ProductC
             </AppText>
           </View>
           <View style={styles.viewLink}>
-            <AppText variant="caption" tone="secondary">
-              View Formulation
+            <AppText variant="micro" tone="accent" style={{ fontWeight: '700' }}>
+              View Details →
             </AppText>
-            <Ionicons name="chevron-forward" size={14} color={theme.colors.textMuted} />
           </View>
         </View>
       </Pressable>
@@ -462,7 +693,7 @@ function ProductCardItem({ item, isBestSuited, onPress, onToggleSave }: ProductC
 const styles = StyleSheet.create({
   topHeader: {
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    paddingTop: Spacing.md,
     gap: Spacing.sm,
   },
   titleRow: {
@@ -470,13 +701,36 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  clearBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
   savedFilterBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: Radii.pill,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sourceSegmentRow: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: Radii.pill,
+  },
+  sourceSegmentBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    borderRadius: Radii.pill,
   },
   searchBar: {
     flexDirection: 'row',
@@ -484,13 +738,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: Radii.pill,
     paddingHorizontal: Spacing.md,
-    height: 46,
+    height: 44,
     gap: Spacing.xs,
   },
   searchInput: {
     flex: 1,
-    fontSize: Typography.sizes.body,
-    paddingVertical: 0,
+    fontSize: Typography.sizes.caption,
   },
   brandRow: {
     flexDirection: 'row',
@@ -498,76 +751,80 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   brandPill: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
     borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   categoryRow: {
     flexDirection: 'row',
     gap: Spacing.md,
-    overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2D8C8',
-    paddingBottom: 2,
+    paddingTop: Spacing.xxs,
   },
   catPill: {
+    paddingBottom: Spacing.xs,
+  },
+  subcatScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+  },
+  subcatChip: {
+    paddingHorizontal: 10,
     paddingVertical: 4,
-  },
-  loadingState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-  },
-  emptyState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-    paddingHorizontal: Spacing.xl,
-    textAlign: 'center',
+    borderRadius: Radii.pill,
+    borderWidth: 1,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    paddingBottom: 120,
+    gap: Spacing.lg,
+    paddingBottom: 90,
   },
-  sectionHeader: {
-    gap: 4,
-    marginBottom: Spacing.sm,
-  },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  mosiDiscoveryCard: {
+    padding: Spacing.md,
     gap: Spacing.xs,
   },
-  assessmentPromptCard: {
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  promptContent: {
+  mosiRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  noBestSuitedCard: {
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
+  mosiPromptsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    paddingTop: Spacing.xxs,
   },
-  suitedGrid: {
+  mosiPromptChip: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  sectionWrap: {
+    gap: Spacing.sm,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  horizontalList: {
     gap: Spacing.md,
+    paddingVertical: 2,
+  },
+  horizontalCardWrap: {
+    width: 290,
   },
   otherGrid: {
     gap: Spacing.md,
   },
   productCard: {
     padding: Spacing.md,
+    borderRadius: Radii.lg,
   },
   bestSuitedCardBorder: {
-    borderLeftWidth: 4,
-    borderLeftColor: '#EFA16E',
+    borderWidth: 1.5,
+    borderColor: '#EFA16E',
   },
   cardPressable: {
     gap: Spacing.xs,
@@ -578,48 +835,82 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   brandBadge: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: Radii.pill,
   },
   matchBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: Radii.sm,
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
     alignSelf: 'flex-start',
-    marginTop: 2,
   },
   reasonBox: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 6,
+    padding: Spacing.xs,
     borderRadius: Radii.sm,
-    marginVertical: 2,
   },
   warningBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     backgroundColor: '#FFF5F5',
-    padding: 6,
+    padding: Spacing.xs,
     borderRadius: Radii.sm,
   },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: Spacing.xs,
+    marginTop: 2,
   },
   tagPill: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: Radii.pill,
   },
   viewLink: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+  },
+  scansList: {
+    gap: Spacing.sm,
+  },
+  scanCard: {
+    padding: Spacing.md,
+    gap: Spacing.xxs,
+  },
+  loadingState: {
+    paddingVertical: 80,
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  errorState: {
+    paddingVertical: 60,
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.xl,
+  },
+  emptyCatalogue: {
+    paddingVertical: 40,
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+  },
+  emptyCard: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.xl,
   },
 });
