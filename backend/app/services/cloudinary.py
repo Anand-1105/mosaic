@@ -91,12 +91,21 @@ def upload_progress_photo(
     if settings.is_production:
         raise RuntimeError("Cloudinary private storage is not configured for production.")
 
-    # Development simulation fallback when cloud name not yet assigned
-    sha_hash = hashlib.sha256(file_bytes[:100] if file_bytes else b"dummy").hexdigest()[:12]
-    simulated_url = f"https://res.cloudinary.com/mosaic-smartcare/image/authenticated/s--{sha_hash}--/{public_id}.jpg"
+    # Local development storage fallback: persist file locally and serve through FastAPI
+    import os
+    from pathlib import Path
+
+    local_dir = Path("uploads/progress_photos") / user_id
+    local_dir.mkdir(parents=True, exist_ok=True)
+    file_path = local_dir / f"{category}_{unique_id}.jpg"
+    with open(file_path, "wb") as f:
+        f.write(file_bytes)
+
+    # Route through the local backend media endpoint
+    local_url = f"{settings.API_V1_PREFIX}/gallery/media/{user_id}/{category}_{unique_id}.jpg"
     return {
         "public_id": public_id,
-        "secure_url": simulated_url,
+        "secure_url": local_url,
     }
 
 

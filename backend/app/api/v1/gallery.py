@@ -1,9 +1,11 @@
 """Gallery API endpoints for private progress photo upload, retrieval, and deletion."""
 
+from pathlib import Path
 from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 
 from app.middleware.auth import get_current_user
 from app.repositories.phase4 import get_phase4_repository
@@ -99,3 +101,28 @@ async def delete_photo(
             detail="Failed to remove photo record from database.",
         )
     return None
+
+
+@router.get("/media/{user_id}/{filename}")
+async def serve_local_progress_photo(
+    user_id: str,
+    filename: str,
+):
+    """
+    Serve locally persisted progress photos in development mode.
+    Secures against path traversal attacks.
+    """
+    safe_user = Path(user_id).name
+    safe_file = Path(filename).name
+    target_path = Path("uploads/progress_photos") / safe_user / safe_file
+
+    if not target_path.is_file():
+        raise HTTPException(status_code=404, detail="Photo not found")
+
+    mime = "image/jpeg"
+    if safe_file.endswith(".png"):
+        mime = "image/png"
+    elif safe_file.endswith(".webp"):
+        mime = "image/webp"
+
+    return FileResponse(target_path, media_type=mime)

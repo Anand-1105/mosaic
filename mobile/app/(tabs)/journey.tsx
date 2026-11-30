@@ -22,6 +22,7 @@ import { AppText, Button, Card, Chip, ScreenContainer } from '../../src/componen
 import { api } from '../../src/services/apiClient';
 import { Spacing } from '../../src/theme';
 import type { MilestoneBadge, ProgressPhoto, StreakSummary } from '../../src/types/api';
+import { API_CONFIG } from '../../src/services/apiConfig';
 
 const { width } = Dimensions.get('window');
 const PHOTO_SIZE = (width - Spacing.lg * 2 - Spacing.sm * 2) / 3;
@@ -115,6 +116,16 @@ export default function JourneyTabScreen() {
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Could not pick photo');
     }
+  };
+
+  const resolvePhotoUrl = (rawUrl?: string): string => {
+    if (!rawUrl) return '';
+    if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+      return rawUrl;
+    }
+    // Relative API route (e.g. /api/v1/gallery/media/...) -> prefix backend host
+    const origin = API_CONFIG.baseUrl.replace(/\/api\/v1\/?$/, '');
+    return `${origin}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`;
   };
 
   const handleConfirmUpload = async () => {
@@ -330,7 +341,7 @@ export default function JourneyTabScreen() {
                 onPress={() => setActivePhoto(photo)}
                 activeOpacity={0.8}
               >
-                <Image source={{ uri: photo.secure_url }} style={styles.photoThumb} />
+                <Image source={{ uri: resolvePhotoUrl(photo.secure_url) }} style={styles.photoThumb} />
                 <View style={styles.photoCategoryBadge}>
                   <AppText variant="caption" style={styles.photoCategoryText}>
                     {photo.category}
@@ -352,7 +363,7 @@ export default function JourneyTabScreen() {
         >
           <View style={styles.detailOverlay}>
             <View style={styles.detailCard}>
-              <Image source={{ uri: activePhoto.secure_url }} style={styles.detailImage} resizeMode="contain" />
+              <Image source={{ uri: resolvePhotoUrl(activePhoto.secure_url) }} style={styles.detailImage} resizeMode="contain" />
               <View style={styles.detailInfo}>
                 <View style={styles.detailRow}>
                   <AppText variant="title">{activePhoto.caption || 'Progress Photo'}</AppText>
