@@ -523,3 +523,42 @@ export interface ScanHistoryListResponse {
   total: number;
 }
 
+// -----------------------------------------------------------------------------
+// Phase 8B / 8C: Wellness Insights & Shared Intelligence
+// -----------------------------------------------------------------------------
+export interface RoutineConsistencyDay {
+  date: string;
+  day_name: string;
+  completed: boolean;
+  routines_logged: number;
+}
+
+export interface DomainCoverageSummary {
+  domain: 'skincare' | 'haircare' | 'nutrition';
+  is_active: boolean;
+  active_product_count: number;
+  addressed_concerns: string[];
+}
+
+export interface WellnessInsightCard {
+  id: string;
+  category: 'consistency' | 'celebration' | 'formulation_note' | 'gentle_reminder';
+  title: string;
+  message: string;
+  action_label?: string;
+  action_route?: string;
+}
+
+export interface WeeklyWellnessSummary {
+  user_id: string;
+  period_start: string;
+  period_end: string;
+  consistency_rate_pct: number;
+  current_streak_days: number;
+  longest_streak_days: number;
+  daily_history: RoutineConsistencyDay[];
+  domain_coverage: DomainCoverageSummary[];
+  insights: WellnessInsightCard[];
+  non_causal_disclaimer: string;
+}
+

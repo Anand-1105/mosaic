@@ -23,6 +23,7 @@ import type {
   RoutineSummaryStats,
   StreakSummary,
   UserProfile,
+  WeeklyWellnessSummary,
   WellnessProfile,
 } from '../types/api';
 import type { ChatResponse, OcrScanResponse } from '../types/chat';
@@ -902,6 +903,14 @@ export class ApiClient {
       '/scanner/history',
       {},
       { cacheKey: 'scanner_history' }
+    );
+  }
+
+  async getWeeklyWellnessSummary(): Promise<WeeklyWellnessSummary> {
+    return this.request<WeeklyWellnessSummary>(
+      '/intelligence/summary/weekly',
+      {},
+      { cacheKey: 'weekly_wellness_summary' }
     );
   }
 
