@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_user, get_optional_user
 from app.repositories.core import CoreDataRepository, get_repository
 from app.repositories.phase5 import get_phase5_repository
 from app.schemas.phase2 import (
@@ -41,7 +41,7 @@ async def list_products(
     category: Optional[str] = Query(None, description="Filter by category (Hair Care, Skin & Glow, Daily Nutrition, etc)"),
     search: Optional[str] = Query(None, description="Search query for product name or ingredients"),
     saved_only: bool = Query(False, description="Filter to saved products only"),
-    user: UserContext = Depends(get_current_user),
+    user: Optional[UserContext] = Depends(get_optional_user),
     repo: CoreDataRepository = Depends(get_repository),
 ) -> List[ProductSummaryResponse]:
     return repo.list_products(
@@ -56,7 +56,7 @@ async def list_products(
 @router.get("/products/{product_id}", response_model=ProductDetailResponse, summary="Get verified product details and citations")
 async def get_product_details(
     product_id: UUID,
-    user: UserContext = Depends(get_current_user),
+    user: Optional[UserContext] = Depends(get_optional_user),
     repo: CoreDataRepository = Depends(get_repository),
 ) -> ProductDetailResponse:
     prod = repo.get_product(product_id, user=user)

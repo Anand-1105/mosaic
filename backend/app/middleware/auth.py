@@ -237,3 +237,15 @@ async def get_current_user(
         email=claims.get("email"),
         role=claims.get("role", "authenticated"),
     )
+
+
+async def get_optional_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Security(security_bearer),
+) -> Optional[UserContext]:
+    """Return authenticated UserContext when a valid bearer token is provided, or None for anonymous public reads."""
+    if not credentials:
+        return None
+    try:
+        return await get_current_user(credentials)
+    except HTTPException:
+        return None
