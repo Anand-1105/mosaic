@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 
 import { MilestoneCelebrationModal } from '../../src/components/celebration/MilestoneCelebrationModal';
 import { Mosi } from '../../src/components/mosi';
@@ -96,6 +97,7 @@ export default function JourneyTabScreen() {
   const [photoCaption, setPhotoCaption] = useState<string>('');
   const [photoNotes, setPhotoNotes] = useState<string>('');
   const [photoCategory, setPhotoCategory] = useState<'skin' | 'hair' | 'wellness' | 'overall'>('skin');
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Mosi 10-day celebration
   const [celebrationVisible, setCelebrationVisible] = useState<boolean>(false);
@@ -153,6 +155,7 @@ export default function JourneyTabScreen() {
       });
 
       if (!result.canceled && result.assets?.[0]?.uri) {
+        setUploadError(null);
         setPendingImageUri(result.assets[0].uri);
         setUploadModalVisible(true);
       }
@@ -173,6 +176,7 @@ export default function JourneyTabScreen() {
 
   const handleConfirmUpload = async () => {
     if (!pendingImageUri || isUploading) return;
+    setUploadError(null);
     setIsUploading(true);
     try {
       const formData = new FormData();
@@ -216,7 +220,9 @@ export default function JourneyTabScreen() {
       setPhotoNotes('');
       await loadData();
     } catch (err: any) {
-      Alert.alert('Upload Failed', err?.message || 'Could not save photo to private gallery');
+      const msg = err?.message || 'Could not save photo to private gallery';
+      setUploadError(msg);
+      Alert.alert('Upload Failed', msg);
     } finally {
       setIsUploading(false);
     }
@@ -271,7 +277,20 @@ export default function JourneyTabScreen() {
             <AppText variant="caption" tone="secondary">
               {loadError}
             </AppText>
-            <Button label="Retry" variant="secondary" onPress={onRefresh} />
+            <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+              <View style={{ flex: 1 }}>
+                <Button label="Retry" variant="secondary" onPress={onRefresh} />
+              </View>
+              {/sign in|session|token|authentication/i.test(loadError) ? (
+                <View style={{ flex: 1 }}>
+                  <Button
+                    label="Sign In"
+                    variant="primary"
+                    onPress={() => router.push('/(onboarding)/auth' as never)}
+                  />
+                </View>
+              ) : null}
+            </View>
           </Card>
         ) : null}
 
@@ -545,6 +564,24 @@ export default function JourneyTabScreen() {
                 maxLength={300}
               />
             </View>
+
+            {uploadError ? (
+              <View style={{ gap: Spacing.xs }}>
+                <AppText variant="caption" style={{ color: '#DC2626' }}>
+                  {uploadError}
+                </AppText>
+                {/sign in|session|token/i.test(uploadError) ? (
+                  <Button
+                    label="Sign In to Save Photo"
+                    variant="secondary"
+                    onPress={() => {
+                      setUploadModalVisible(false);
+                      router.push('/(onboarding)/auth' as never);
+                    }}
+                  />
+                ) : null}
+              </View>
+            ) : null}
 
             <View style={styles.uploadActions}>
               <View style={{ width: 110 }}>

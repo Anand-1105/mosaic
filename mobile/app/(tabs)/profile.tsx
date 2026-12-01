@@ -47,6 +47,21 @@ export default function ProfileTabScreen() {
     router.replace('/(onboarding)/auth');
   };
 
+  const [sessionExpired, setSessionExpired] = useState(api.getNetworkState().sessionExpired);
+
+  useEffect(() => {
+    return api.subscribeNetworkState((net) => {
+      setSessionExpired(net.sessionExpired);
+    });
+  }, []);
+
+  const hasActiveSession =
+    !sessionExpired && (Boolean(api.getToken()) || state.authMode === 'authenticated');
+
+  const handleSignIn = () => {
+    router.push('/(onboarding)/auth' as never);
+  };
+
   return (
     <ScreenContainer mode="themed">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
@@ -149,12 +164,21 @@ export default function ProfileTabScreen() {
           </Card>
         </Pressable>
 
-        <Button
-          label="Sign Out"
-          variant="secondary"
-          onPress={() => void handleSignOut()}
-          style={{ marginTop: Spacing.sm }}
-        />
+        {!hasActiveSession ? (
+          <Button
+            label="Sign In / Create Account"
+            variant="primary"
+            onPress={handleSignIn}
+            style={{ marginTop: Spacing.sm }}
+          />
+        ) : (
+          <Button
+            label="Sign Out"
+            variant="secondary"
+            onPress={() => void handleSignOut()}
+            style={{ marginTop: Spacing.sm }}
+          />
+        )}
 
         <Button
           label="Replay Onboarding Flow"

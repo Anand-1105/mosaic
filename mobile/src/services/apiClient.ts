@@ -1,4 +1,6 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 import type {
   AssessmentQuestion,
@@ -66,6 +68,8 @@ export interface AuthActionResult {
 export class ApiClient {
   private token: string | null = null;
   private refreshToken: string | null = null;
+  private initPromise: Promise<void> | null = null;
+  private initialized: boolean = false;
   private inFlightMutations: Set<string> = new Set();
   private listeners: Set<NetworkListener> = new Set();
   private networkState: NetworkSyncState = {
@@ -76,19 +80,51 @@ export class ApiClient {
     sessionExpired: false,
   };
 
-  async init(): Promise<void> {
-    try {
-      const [storedAccess, storedRefresh, queued] = await Promise.all([
-        SecureStore.getItemAsync(AUTH_TOKEN_KEY),
-        SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
-        getQueuedRoutineLogs(),
-      ]);
-      if (storedAccess) this.token = storedAccess;
-      if (storedRefresh) this.refreshToken = storedRefresh;
-      this.updateNetworkState({ queuedCount: queued.length });
-    } catch {
-      // SecureStore unsupported in current runtime (e.g. non-secure web)
+  private async readStoredValue(key: string): Promise<string | null> {
+    if (Platform.OS === 'web') {
+      return AsyncStorage.getItem(key);
     }
+    return SecureStore.getItemAsync(key);
+  }
+
+  private async writeStoredValue(key: string, value: string | null): Promise<void> {
+    if (Platform.OS === 'web') {
+      if (value) {
+        await AsyncStorage.setItem(key, value);
+      } else {
+        await AsyncStorage.removeItem(key);
+      }
+      return;
+    }
+    if (value) {
+      await SecureStore.setItemAsync(key, value);
+    } else {
+      await SecureStore.deleteItemAsync(key);
+    }
+  }
+
+  async init(): Promise<void> {
+    if (this.initialized) return;
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      try {
+        const [storedAccess, storedRefresh, queued] = await Promise.all([
+          this.readStoredValue(AUTH_TOKEN_KEY),
+          this.readStoredValue(REFRESH_TOKEN_KEY),
+          getQueuedRoutineLogs(),
+        ]);
+        if (storedAccess && !this.token) this.token = storedAccess;
+        if (storedRefresh && !this.refreshToken) this.refreshToken = storedRefresh;
+        this.updateNetworkState({ queuedCount: queued.length });
+      } catch {
+        // Storage fallback ignored
+      } finally {
+        this.initialized = true;
+      }
+    })();
+
+    return this.initPromise;
   }
 
   subscribeNetworkState(listener: NetworkListener): () => void {
@@ -112,6 +148,7 @@ export class ApiClient {
 
   async setToken(token: string | null, refreshToken?: string | null): Promise<void> {
     this.token = token;
+    this.initialized = true;
     if (refreshToken !== undefined) {
       this.refreshToken = refreshToken;
     }
@@ -119,20 +156,12 @@ export class ApiClient {
       this.updateNetworkState({ sessionExpired: false });
     }
     try {
-      if (token) {
-        await SecureStore.setItemAsync(AUTH_TOKEN_KEY, token);
-      } else {
-        await SecureStore.deleteItemAsync(AUTH_TOKEN_KEY);
-      }
+      await this.writeStoredValue(AUTH_TOKEN_KEY, token);
       if (refreshToken !== undefined) {
-        if (refreshToken) {
-          await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
-        } else {
-          await SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY);
-        }
+        await this.writeStoredValue(REFRESH_TOKEN_KEY, refreshToken);
       }
     } catch {
-      // SecureStore ignore on unsupported web env
+      // Ignore storage persistence errors cleanly
     }
   }
 
@@ -330,6 +359,7 @@ export class ApiClient {
   ): Promise<T> {
     const method = (options.method || 'GET').toUpperCase();
     const url = `${API_CONFIG.baseUrl}${path}`;
+    await this.init();
     const timeoutMs =
       config?.timeoutMs ||
       (path.includes('/ai/') || path.includes('/intelligence/') || path.includes('/scans/')
@@ -365,15 +395,20 @@ export class ApiClient {
         try {
           let res = await executeFetch();
 
-          // Handle 401 session expiry cleanly
-          if (res.status === 401 && this.token) {
-            const refreshed = await this.attemptRefreshSession();
-            if (refreshed) {
-              res = await executeFetch();
+          // Handle 401 session expiry or unauthenticated production access cleanly
+          if (res.status === 401) {
+            if (this.token) {
+              const refreshed = await this.attemptRefreshSession();
+              if (refreshed) {
+                res = await executeFetch();
+              } else {
+                await this.setToken(null, null);
+                this.updateNetworkState({ sessionExpired: true });
+                throw new Error('Your session has expired. Please sign in again.');
+              }
             } else {
-              await this.setToken(null, null);
               this.updateNetworkState({ sessionExpired: true });
-              throw new Error('Your session has expired. Please sign in again.');
+              throw new Error('Please sign in to save and sync your data.');
             }
           }
 
@@ -618,20 +653,41 @@ export class ApiClient {
     this.inFlightMutations.add('upload_photo');
 
     try {
+      await this.init();
       const url = `${API_CONFIG.baseUrl}/gallery/upload`;
-      const headers: Record<string, string> = {};
-      if (this.token) {
-        headers['Authorization'] = `Bearer ${this.token}`;
+      const sendUpload = async (): Promise<Response> => {
+        const headers: Record<string, string> = {};
+        if (this.token) {
+          headers['Authorization'] = `Bearer ${this.token}`;
+        }
+        return this.fetchWithTimeout(
+          url,
+          {
+            method: 'POST',
+            headers,
+            body: formData,
+          },
+          EXTENDED_TIMEOUT_MS
+        );
+      };
+
+      let res = await sendUpload();
+      if (res.status === 401) {
+        if (this.token) {
+          const refreshed = await this.attemptRefreshSession();
+          if (refreshed) {
+            res = await sendUpload();
+          } else {
+            await this.setToken(null, null);
+            this.updateNetworkState({ sessionExpired: true });
+            throw new Error('Your session has expired. Please sign in again.');
+          }
+        } else {
+          this.updateNetworkState({ sessionExpired: true });
+          throw new Error('Please sign in to upload progress photos.');
+        }
       }
-      const res = await this.fetchWithTimeout(
-        url,
-        {
-          method: 'POST',
-          headers,
-          body: formData,
-        },
-        EXTENDED_TIMEOUT_MS
-      );
+
       if (!res.ok) {
         let errMessage = `Upload failed (${res.status})`;
         try {

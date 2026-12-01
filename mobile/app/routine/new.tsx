@@ -46,6 +46,7 @@ export default function CreateRoutineScreen() {
   );
   const [saving, setSaving] = useState(false);
   const [loadingProducts, setLoadingProducts] = useState(true);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     const loadProds = async () => {
@@ -74,12 +75,17 @@ export default function CreateRoutineScreen() {
   };
 
   const handleSave = async () => {
+    setSaveError(null);
     if (!title.trim()) {
-      Alert.alert('Routine Name Required', 'Please provide a descriptive title for your routine.');
+      const msg = 'Please provide a descriptive title for your routine.';
+      setSaveError(msg);
+      Alert.alert('Routine Name Required', msg);
       return;
     }
     if (selectedDays.length === 0) {
-      Alert.alert('Schedule Required', 'Please select at least one scheduled day.');
+      const msg = 'Please select at least one scheduled day.';
+      setSaveError(msg);
+      Alert.alert('Schedule Required', msg);
       return;
     }
 
@@ -102,7 +108,9 @@ export default function CreateRoutineScreen() {
 
       router.back();
     } catch (err: any) {
-      Alert.alert('Failed to Save Routine', err.message || 'Please try again.');
+      const msg = err?.message || 'Could not save routine. Please try again.';
+      setSaveError(msg);
+      Alert.alert('Failed to Save Routine', msg);
     } finally {
       setSaving(false);
     }
@@ -286,6 +294,21 @@ export default function CreateRoutineScreen() {
             ]}
           />
         </View>
+
+        {saveError ? (
+          <Card style={{ gap: Spacing.xs, borderColor: theme.colors.error, borderWidth: 1 }}>
+            <AppText variant="body" style={{ color: theme.colors.error }}>
+              {saveError}
+            </AppText>
+            {/sign in|session|token/i.test(saveError) ? (
+              <Button
+                label="Sign In to Save"
+                variant="secondary"
+                onPress={() => router.push('/(onboarding)/auth' as never)}
+              />
+            ) : null}
+          </Card>
+        ) : null}
 
         <Button
           label="Create Routine"
