@@ -164,6 +164,26 @@ export default function ProfileTabScreen() {
           </Card>
         </Pressable>
 
+        {/* Mosi's Wellness Assessment Row */}
+        <Pressable
+          onPress={() => router.push('/(onboarding)/personalisation' as never)}
+          accessibilityRole="button"
+          accessibilityLabel="Take or update Mosi's wellness assessment"
+        >
+          <Card style={styles.rowCard}>
+            <View style={styles.rowLeft}>
+              <Ionicons name="sparkles-outline" size={20} color={theme.colors.accent} />
+              <View>
+                <AppText variant="title">Mosi's Wellness Assessment</AppText>
+                <AppText variant="caption" tone="secondary">
+                  Update skin, hair & nutrition goals for personalized scoring
+                </AppText>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} />
+          </Card>
+        </Pressable>
+
         {!hasActiveSession ? (
           <Button
             label="Sign In / Create Account"
