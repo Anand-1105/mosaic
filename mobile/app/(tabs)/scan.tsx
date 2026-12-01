@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -678,6 +679,14 @@ export default function UniversalScannerTabScreen() {
                   </View>
 
                   <AppText variant="body">{report.compatibility.explanation}</AppText>
+
+                  {/assessment/i.test(report.compatibility.explanation || '') ? (
+                    <Button
+                      label="Start Mosi's Assessment"
+                      variant="secondary"
+                      onPress={() => router.push('/(onboarding)/personalisation' as never)}
+                    />
+                  ) : null}
 
                   {report.compatibility.match_reasons.map((r, i) => (
                     <AppText key={i} variant="caption" tone="secondary">
