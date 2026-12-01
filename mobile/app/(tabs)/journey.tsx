@@ -176,17 +176,27 @@ export default function JourneyTabScreen() {
     setIsUploading(true);
     try {
       const formData = new FormData();
-      const filename = pendingImageUri.split('/').pop() || 'progress.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const ext = match ? match[1].toLowerCase() : 'jpg';
-      const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
 
       if (Platform.OS === 'web') {
         // On web, fetch the blob from the object/data URL so browser FormData serializes a real File/Blob
         const blobRes = await fetch(pendingImageUri);
         const blob = await blobRes.blob();
+        const blobExt =
+          blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+        const isSyntheticUri =
+          pendingImageUri.startsWith('data:') || pendingImageUri.startsWith('blob:');
+        const rawTail = isSyntheticUri ? '' : pendingImageUri.split('/').pop() || '';
+        const filename =
+          rawTail && /\.(jpe?g|png|webp)$/i.test(rawTail)
+            ? rawTail
+            : `progress_${Date.now()}.${blobExt}`;
         formData.append('file', blob, filename);
       } else {
+        const filename = pendingImageUri.split('/').pop() || 'progress.jpg';
+        const match = /\.(\w+)$/.exec(filename);
+        const ext = match ? match[1].toLowerCase() : 'jpg';
+        const mimeType =
+          ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
         // On native (iOS/Android), React Native's FormData polyfill requires an object with uri, name, and type
         formData.append('file', {
           uri: Platform.OS === 'ios' ? pendingImageUri.replace('file://', '') : pendingImageUri,

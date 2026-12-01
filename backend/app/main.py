@@ -43,17 +43,18 @@ def create_app() -> FastAPI:
         openapi_url=None if settings.is_production else "/openapi.json",
     )
 
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(RateLimitMiddleware)
+    app.add_middleware(PayloadSizeLimitMiddleware)
+    # Register CORSMiddleware last so it is outermost and wraps preflight & error responses alike.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.allowed_origins_list,
+        allow_origin_regex=r"^https://mosaic-mobile(-[a-z0-9-]+)?\.vercel\.app$",
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Accept", "X-Request-Id"],
     )
-
-    app.add_middleware(SecurityHeadersMiddleware)
-    app.add_middleware(RateLimitMiddleware)
-    app.add_middleware(PayloadSizeLimitMiddleware)
 
     @app.middleware("http")
     async def add_persistence_header(request: Request, call_next):

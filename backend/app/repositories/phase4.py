@@ -8,7 +8,11 @@ from uuid import UUID, uuid4
 from app.core.config import get_settings
 from app.integrations.supabase import get_supabase_client
 from app.repositories.core import get_repository as get_core_repo
-from app.services.cloudinary import generate_signed_progress_url, is_cloudinary_configured
+from app.services.cloudinary import (
+    SUPABASE_PREFIX,
+    generate_signed_progress_url,
+    is_cloudinary_configured,
+)
 from app.services.notifications import user_local_today
 from app.schemas.phase2 import UserContext
 from app.schemas.phase4 import (
@@ -46,8 +50,9 @@ class Phase4Repository:
 
     def _hydrate_photo_url(self, row: dict) -> ProgressPhotoResponse:
         data = dict(row)
-        if is_cloudinary_configured() and data.get("cloudinary_public_id"):
-            signed = generate_signed_progress_url(data["cloudinary_public_id"])
+        pub_id = data.get("cloudinary_public_id") or ""
+        if pub_id and (pub_id.startswith(SUPABASE_PREFIX) or is_cloudinary_configured()):
+            signed = generate_signed_progress_url(pub_id)
             if signed:
                 data["secure_url"] = signed
         return ProgressPhotoResponse(**data)
@@ -96,7 +101,7 @@ class Phase4Repository:
                 if category:
                     query = query.eq("category", category)
                 res = query.order("taken_at", desc=True).execute()
-                if res.data:
+                if res.data is not None and (len(res.data) > 0 or self.settings.is_production):
                     items = [self._hydrate_photo_url(row) for row in res.data]
                     return ProgressPhotoListResponse(items=items, total=len(items))
             except Exception:
@@ -140,6 +145,7 @@ class Phase4Repository:
         client = get_supabase_client()
         if client:
             try:
+                get_core_repo().get_or_create_profile(user)
                 db_payload = {
                     "id": str(photo_id),
                     "user_id": str(user.user_id),

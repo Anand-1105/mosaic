@@ -11,7 +11,7 @@ from app.middleware.auth import get_current_user
 from app.repositories.phase4 import get_phase4_repository
 from app.schemas.phase2 import UserContext
 from app.schemas.phase4 import ProgressPhotoListResponse, ProgressPhotoResponse
-from app.services.cloudinary import delete_progress_photo, upload_progress_photo
+from app.services.cloudinary import delete_progress_photo, detect_image_format, upload_progress_photo
 
 router = APIRouter(prefix="/gallery", tags=["Progress Gallery"])
 
@@ -42,24 +42,30 @@ async def upload_photo(
     Validates MIME type, limits file size, retains API credentials on backend,
     and returns authenticated private photo metadata.
     """
-    if file.content_type not in ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Unsupported image type '{file.content_type}'. Must be JPEG, PNG, or WebP.",
-        )
-
     file_bytes = await file.read()
     if len(file_bytes) > MAX_IMAGE_SIZE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"File exceeds maximum allowed size of 10MB.",
+            detail="File exceeds maximum allowed size of 10MB.",
         )
 
-    # Secure upload through Cloudinary service
+    effective_content_type = file.content_type
+    if effective_content_type not in ALLOWED_EXTENSIONS:
+        detected = detect_image_format(file_bytes)
+        if detected:
+            effective_content_type = detected[0]
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unsupported image type '{file.content_type}'. Must be JPEG, PNG, or WebP.",
+            )
+
+    # Secure upload through Cloudinary / Supabase private storage service
     upload_result = upload_progress_photo(
         file_bytes=file_bytes,
         user_id=str(user.user_id),
         category=category,
+        content_type=effective_content_type,
     )
 
     repo = get_phase4_repository()

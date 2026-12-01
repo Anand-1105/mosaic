@@ -644,7 +644,9 @@ class CoreDataRepository:
         if client:
             try:
                 r_res = client.table("routines").select("*").eq("user_id", str(user.user_id)).order("created_at").execute()
-                if r_res.data:
+                if r_res.data is not None and (len(r_res.data) > 0 or self.settings.is_production):
+                    if not r_res.data:
+                        return []
                     routine_ids = [r["id"] for r in r_res.data]
                     items_res = client.table("routine_items").select("*").in_("routine_id", routine_ids).order("order_index").execute()
                     logs_res = (

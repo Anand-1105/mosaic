@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     LOG_LEVEL: str = "INFO"
 
-    ALLOWED_ORIGINS: str = "http://localhost:8081,http://localhost:19006,http://localhost:8000"
+    ALLOWED_ORIGINS: str = "http://localhost:8081,http://localhost:19006,http://localhost:8000,https://mosaic-mobile.vercel.app"
 
     # External integration credentials (NEVER expose service_role, JWT secret, Groq, or Cloudinary to client)
     SUPABASE_URL: str = ""
@@ -69,7 +69,10 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins_list(self) -> List[str]:
-        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip().rstrip("/") for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        if "https://mosaic-mobile.vercel.app" not in origins:
+            origins.append("https://mosaic-mobile.vercel.app")
+        return origins
 
     @property
     def integrations_status(self) -> dict[str, str]:

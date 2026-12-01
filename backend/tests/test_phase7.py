@@ -323,3 +323,31 @@ def test_live_supabase_jwks_and_catalogue_connectivity() -> None:
     products = sb.table("products").select("id,title").execute()
     assert len(brands.data) >= 3
     assert len(products.data) >= 6
+
+
+def test_cors_allows_vercel_frontend_and_rejects_untrusted_origin() -> None:
+    """CORS preflight must allow Mosaic Vercel production/preview origins and reject untrusted ones."""
+    for allowed_origin in (
+        "https://mosaic-mobile.vercel.app",
+        "https://mosaic-mobile-git-master-anand.vercel.app",
+    ):
+        res = client.options(
+            "/api/v1/routines",
+            headers={
+                "Origin": allowed_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Authorization, Content-Type",
+            },
+        )
+        assert res.status_code == 200
+        assert res.headers.get("access-control-allow-origin") == allowed_origin
+
+    blocked = client.options(
+        "/api/v1/routines",
+        headers={
+            "Origin": "https://evil-phishing-site.example.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Authorization, Content-Type",
+        },
+    )
+    assert blocked.status_code == 400
